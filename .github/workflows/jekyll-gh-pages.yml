@@ -45,6 +45,10 @@ jobs:
         run: node elite-plus/_src/build.mjs
       - name: Setup Pages
         uses: actions/configure-pages@v5
+        with:
+          # Re-enable Pages (build type: GitHub Actions) if it has been turned off,
+          # so a disabled Pages site self-heals on the next deploy instead of 404ing.
+          enablement: true
       - name: Build with Jekyll
         uses: actions/jekyll-build-pages@v1
         with:
