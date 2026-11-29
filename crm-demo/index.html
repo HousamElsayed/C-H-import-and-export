@@ -1,0 +1,506 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>:root{color-scheme:light}body{margin:0;font-family:system-ui,sans-serif}img{max-width:100%}[hidden]{display:none!important}</style>
+<title>Elite+ CRM</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap">
+<style>
+/* نظام إدارة علاقات العملاء Elite+ — واجهة عربية RTL: رأس كحلي فوق مساحة عمل هادئة، تبويبات، صندوق رسائل موحّد، أداء الحملات، وبطاقة العميل. */
+:root{
+  --bg:#eef1f5; --surface:#ffffff; --surface-2:#f4f6f9; --fg:#0f2a3f; --muted:#5c6b75;
+  --line:#e0e6ec; --navy:#073251; --navy-2:#0c3f63; --accent:#f59345; --accent-text:#b4480f;
+  --s-new:#2f74d0; --s-contacted:#7c5cd6; --s-qualified:#d98a12; --s-booked:#0e9f6e; --s-lost:#8a97a3;
+  --good:#0e9f6e; --warn:#d98a12; --bad:#dc3b3b; --shadow:0 1px 2px rgba(7,50,81,.06),0 8px 24px rgba(7,50,81,.06);
+  --wa:#1fa855; --ig:#d6249f; --fb:#1877f2; --gg:#ea4335;
+  --f-head:"Cairo",system-ui,sans-serif; --f-body:"Cairo",system-ui,sans-serif;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#0a1a28; --surface:#0f2536; --surface-2:#132c40; --fg:#e8eef3; --muted:#93a6b5;
+  --line:#1d3b54; --navy:#0a2740; --navy-2:#103a5c; --accent:#f59345; --accent-text:#f6a862;
+  --s-new:#4f8fe0; --s-contacted:#9b7ee6; --s-qualified:#e2a73e; --s-booked:#1fb584; --s-lost:#8595a3;
+  --good:#1fb584; --warn:#e2a73e; --bad:#f06464; --shadow:0 1px 2px rgba(0,0,0,.3),0 10px 28px rgba(0,0,0,.35);
+  --wa:#25d366; --ig:#e04fb0; --fb:#3b8bf5; --gg:#f0675c; color-scheme:dark;
+}}
+:root[data-theme="dark"]{
+  --bg:#0a1a28; --surface:#0f2536; --surface-2:#132c40; --fg:#e8eef3; --muted:#93a6b5;
+  --line:#1d3b54; --navy:#0a2740; --navy-2:#103a5c; --accent:#f59345; --accent-text:#f6a862;
+  --s-new:#4f8fe0; --s-contacted:#9b7ee6; --s-qualified:#e2a73e; --s-booked:#1fb584; --s-lost:#8595a3;
+  --good:#1fb584; --warn:#e2a73e; --bad:#f06464; --shadow:0 1px 2px rgba(0,0,0,.3),0 10px 28px rgba(0,0,0,.35);
+  --wa:#25d366; --ig:#e04fb0; --fb:#3b8bf5; --gg:#f0675c; color-scheme:dark;
+}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--fg);font-family:var(--f-body);line-height:1.6;-webkit-font-smoothing:antialiased}
+body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);background:var(--navy);z-index:30}
+h1,h2,h3{font-family:var(--f-head);margin:0;line-height:1.25;text-wrap:balance;font-weight:700}
+button{font-family:inherit;cursor:pointer}
+.tnum{font-variant-numeric:tabular-nums}
+
+.hdr{position:sticky;top:env(safe-area-inset-top,0px);z-index:20;background:var(--navy);color:#fff}
+.hdr__in{display:flex;align-items:center;gap:14px;flex-wrap:wrap;
+  padding-block:10px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+.brand{display:flex;align-items:center;gap:10px;font-family:var(--f-head);font-weight:800;font-size:1.1rem;direction:ltr}
+.brand svg{width:26px;height:26px;color:var(--accent);flex:none}
+.brand b{font-weight:800}.brand span{opacity:.72;font-weight:600}
+.demo-tag{font-size:.68rem;font-weight:700;background:rgba(245,147,69,.2);color:#ffd9b8;border:1px solid rgba(245,147,69,.5);padding:2px 9px;border-radius:999px}
+.tabs{display:flex;gap:2px;margin-inline-start:4px;flex-wrap:wrap}
+.tab{background:none;border:0;color:rgba(255,255,255,.72);font-weight:600;font-size:.92rem;padding:8px 12px;border-radius:8px;position:relative}
+.tab:hover{background:rgba(255,255,255,.1);color:#fff}
+.tab[aria-selected="true"]{background:rgba(255,255,255,.14);color:#fff}
+.tab .badge{position:absolute;top:1px;inset-inline-end:2px;background:var(--bad);color:#fff;font-size:.6rem;font-weight:800;min-width:15px;height:15px;border-radius:999px;display:grid;place-items:center;padding:0 3px}
+.hdr__right{margin-inline-start:auto;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.search{display:flex;align-items:center;gap:6px;background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.16);border-radius:8px;padding:6px 10px}
+.search input{background:none;border:0;color:#fff;font:inherit;font-size:.88rem;width:130px;outline:none}
+.search input::placeholder{color:rgba(255,255,255,.6)}
+.sel{background:rgba(255,255,255,.12);color:#fff;border:1px solid rgba(255,255,255,.18);border-radius:8px;padding:7px 10px;font:inherit;font-size:.85rem;font-weight:600}
+.sel option{color:#0f2a3f}
+.icon-btn{background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.18);color:#fff;border-radius:8px;width:36px;height:34px;display:grid;place-items:center;font-size:1rem}
+
+main{padding:20px max(16px,env(safe-area-inset-right,0px)) 64px max(16px,env(safe-area-inset-left,0px));max-width:1400px;margin-inline:auto}
+.view[hidden]{display:none!important}
+.vhead{display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:14px}
+.vhead h2{font-size:1.3rem}.vhead p{margin:2px 0 0;color:var(--muted);font-size:.92rem}
+
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(168px,1fr));gap:12px;margin-bottom:22px}
+.kpi{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:16px;box-shadow:var(--shadow)}
+.kpi.alert{border-color:var(--bad);background:color-mix(in srgb,var(--bad) 7%,var(--surface))}
+.kpi .lab{font-size:.78rem;font-weight:700;color:var(--muted)}
+.kpi .num{font-family:var(--f-head);font-weight:800;font-size:1.9rem;margin-top:6px;letter-spacing:-.02em}
+.kpi.alert .num{color:var(--bad)}
+.kpi .sub{font-size:.8rem;color:var(--muted);margin-top:2px}
+.kpi .sub.up{color:var(--good);font-weight:600}
+.grid2{display:grid;grid-template-columns:1.3fr 1fr;gap:16px}
+@media (max-width:820px){.grid2{grid-template-columns:1fr}}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:18px;box-shadow:var(--shadow)}
+.panel h3{font-size:1.05rem;margin-bottom:14px}
+.funnel{display:flex;flex-direction:column;gap:10px}
+.frow{display:grid;grid-template-columns:104px 1fr 42px;align-items:center;gap:10px}
+.frow .fl{font-size:.85rem;font-weight:600;color:var(--muted);display:flex;align-items:center;gap:7px}
+.dot{width:9px;height:9px;border-radius:50%;flex:none}
+.bar{height:22px;border-radius:6px;min-width:3px;transition:width .5s cubic-bezier(.4,0,.2,1)}
+.frow .fv{font-size:.9rem;font-weight:700;text-align:start}
+.srows{display:flex;flex-direction:column;gap:11px}
+.srow{display:grid;grid-template-columns:1fr auto;gap:8px;align-items:center;font-size:.88rem}
+.srow .track{grid-column:1/-1;height:7px;background:var(--surface-2);border-radius:999px;overflow:hidden}
+.srow .fill{height:100%;border-radius:999px}
+.srow .nm{font-weight:600;display:flex;align-items:center;gap:7px}.srow .ct{color:var(--muted);font-weight:600}
+.feed{display:flex;flex-direction:column;gap:2px}
+.fitem{display:flex;gap:11px;padding:9px 0;border-bottom:1px solid var(--line);font-size:.88rem}
+.fitem:last-child{border-bottom:0}
+.fitem .fi-dot{width:8px;height:8px;border-radius:50%;margin-top:7px;flex:none}
+.fitem .fi-t{color:var(--muted);font-size:.78rem;margin-top:2px}
+
+.board{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(250px,1fr);gap:12px;overflow-x:auto;padding-bottom:10px}
+.col{background:var(--surface-2);border:1px solid var(--line);border-radius:14px;padding:10px;min-width:0}
+.col__h{display:flex;align-items:center;gap:8px;padding:4px 6px 10px;font-weight:700;font-size:.92rem;flex-wrap:wrap}
+.col__h .ct{margin-inline-start:auto;background:var(--surface);border:1px solid var(--line);border-radius:999px;font-size:.76rem;padding:1px 9px;color:var(--muted)}
+.col__h .val{font-size:.74rem;color:var(--muted);font-weight:600;width:100%;margin-top:-4px;padding:0 6px}
+.cards{display:flex;flex-direction:column;gap:9px;min-height:12px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:11px;padding:11px 12px;box-shadow:var(--shadow);cursor:pointer;border-inline-start:3px solid var(--sc,var(--line))}
+.card:hover{border-color:var(--accent)}
+.card .top{display:flex;align-items:center;gap:7px;justify-content:space-between}
+.card .nm{font-weight:700;font-size:.94rem}
+.card .flag{font-size:1rem}
+.card .tr{font-size:.82rem;color:var(--muted);margin-top:3px}
+.card .meta{display:flex;align-items:center;gap:6px;margin-top:9px;flex-wrap:wrap}
+.chip{font-size:.72rem;font-weight:600;padding:2px 9px;border-radius:999px;background:var(--surface-2);border:1px solid var(--line);color:var(--muted)}
+.card .val{margin-inline-start:auto;font-weight:700;font-size:.84rem;direction:ltr}
+.sla{font-size:.72rem;font-weight:700;padding:2px 8px;border-radius:999px;white-space:nowrap}
+.sla.ok{background:color-mix(in srgb,var(--good) 15%,transparent);color:var(--good)}
+.sla.due{background:color-mix(in srgb,var(--warn) 18%,transparent);color:var(--warn)}
+.sla.over{background:color-mix(in srgb,var(--bad) 15%,transparent);color:var(--bad)}
+
+.tablewrap{overflow-x:auto;border:1px solid var(--line);border-radius:14px;background:var(--surface);box-shadow:var(--shadow)}
+table{border-collapse:collapse;width:100%;min-width:760px;font-size:.9rem}
+th{text-align:start;font-size:.76rem;color:var(--muted);font-weight:700;padding:11px 14px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--surface)}
+td{padding:11px 14px;border-bottom:1px solid var(--line)}
+tbody tr{cursor:pointer}
+tbody tr:hover{background:var(--surface-2)}
+tbody tr:last-child td{border-bottom:0}
+.lead-nm{font-weight:700;display:flex;align-items:center;gap:7px}
+.pill{display:inline-flex;align-items:center;gap:6px;font-size:.76rem;font-weight:700;padding:3px 10px;border-radius:999px;color:#fff}
+.muted{color:var(--muted)}
+.best{background:color-mix(in srgb,var(--good) 12%,transparent)}
+.chan{display:inline-flex;align-items:center;gap:6px;font-weight:600}
+.cdot{width:16px;height:16px;border-radius:5px;display:inline-grid;place-items:center;color:#fff;font-size:.6rem;font-weight:800;flex:none;direction:ltr}
+.ltr{direction:ltr;display:inline-block}
+
+.inbox{display:grid;grid-template-columns:320px 1fr;border:1px solid var(--line);border-radius:14px;overflow:hidden;background:var(--surface);box-shadow:var(--shadow);height:min(640px,72vh)}
+.conv-list{border-inline-end:1px solid var(--line);overflow-y:auto;min-width:0}
+.conv{display:flex;gap:10px;padding:12px 14px;border-bottom:1px solid var(--line);cursor:pointer;align-items:flex-start}
+.conv:hover,.conv[aria-current="true"]{background:var(--surface-2)}
+.conv .av{width:34px;height:34px;border-radius:9px;display:grid;place-items:center;color:#fff;font-size:.75rem;font-weight:800;flex:none;direction:ltr}
+.conv .cc{min-width:0;flex:1}
+.conv .cn{font-weight:700;font-size:.9rem;display:flex;align-items:center;gap:6px}
+.conv .cm{color:var(--muted);font-size:.82rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.conv .cr{display:flex;flex-direction:column;align-items:flex-end;gap:5px;flex:none}
+.conv .ct2{font-size:.72rem;color:var(--muted)}
+.unread{width:9px;height:9px;border-radius:50%;background:var(--accent)}
+.thread{display:flex;flex-direction:column;min-width:0}
+.th-head{display:flex;align-items:center;gap:10px;padding:12px 16px;border-bottom:1px solid var(--line)}
+.th-head .back{display:none;background:var(--surface-2);border:1px solid var(--line);color:var(--fg);border-radius:8px;width:32px;height:32px;font-size:1.1rem}
+.th-head .nm{font-weight:700}
+.th-head .sub{font-size:.8rem;color:var(--muted)}
+.msgs{flex:1;overflow-y:auto;padding:16px;display:flex;flex-direction:column;gap:9px;background:var(--surface-2)}
+.msg{max-width:80%;padding:9px 12px;border-radius:12px;font-size:.9rem;line-height:1.5}
+.msg .mt{font-size:.7rem;opacity:.7;margin-top:4px}
+.msg.them{background:var(--surface);border:1px solid var(--line);align-self:flex-start;border-bottom-right-radius:4px}
+.msg.us{background:var(--navy);color:#fff;align-self:flex-end;border-bottom-left-radius:4px}
+.composer{padding:12px 14px;border-top:1px solid var(--line);display:flex;flex-direction:column;gap:7px}
+.composer .row{display:flex;gap:8px}
+.composer textarea{flex:1;min-width:0;resize:none;height:42px;background:var(--surface-2);border:1px solid var(--line);border-radius:9px;padding:10px 12px;color:var(--fg);font:inherit;font-size:.92rem}
+.composer .send{background:var(--navy);color:#fff;border:0;border-radius:9px;padding:0 20px;font-weight:700}
+.win-note{font-size:.74rem;color:var(--muted);display:flex;align-items:center;gap:6px}
+.inbox-empty{display:grid;place-items:center;color:var(--muted);font-size:.92rem;padding:40px;text-align:center}
+@media (max-width:760px){
+  .inbox{grid-template-columns:1fr;height:min(620px,76vh)}
+  .conv-list{border-inline-end:0}
+  .inbox:not(.viewing) .thread{display:none}
+  .inbox.viewing .conv-list{display:none}
+  .th-head .back{display:grid}
+}
+
+.scrim{position:fixed;inset:0;background:rgba(7,50,81,.45);opacity:0;visibility:hidden;transition:.25s;z-index:40}
+.scrim.open{opacity:1;visibility:visible}
+.drawer{position:fixed;top:0;bottom:0;right:0;left:auto;width:min(440px,94vw);background:var(--surface);z-index:50;
+  transform:translateX(100%);transition:transform .3s cubic-bezier(.4,0,.2,1);display:flex;flex-direction:column;box-shadow:-10px 0 40px rgba(7,50,81,.2)}
+.drawer.open{transform:none}
+.dr__h{background:var(--navy);color:#fff;padding:max(16px,env(safe-area-inset-top,0px)) 18px 16px;display:flex;align-items:flex-start;gap:10px}
+.dr__h .x{margin-inline-start:auto;background:rgba(255,255,255,.14);border:0;color:#fff;width:32px;height:32px;border-radius:8px;font-size:1.1rem;flex:none}
+.dr__nm{font-family:var(--f-head);font-weight:800;font-size:1.25rem}
+.dr__sub{opacity:.8;font-size:.86rem;margin-top:2px}
+.dr__b{overflow-y:auto;padding:18px;display:flex;flex-direction:column;gap:18px}
+.stagebtns{display:flex;gap:6px;flex-wrap:wrap}
+.sbtn{border:1px solid var(--line);background:var(--surface-2);color:var(--fg);font-weight:600;font-size:.8rem;padding:6px 11px;border-radius:8px}
+.field{display:flex;flex-direction:column;gap:5px}
+.field>.k{font-size:.76rem;color:var(--muted);font-weight:700}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.dl .k{font-size:.76rem;color:var(--muted);font-weight:700}
+.dl .v{font-weight:600;font-size:.92rem;margin-top:2px}
+.sec-t{font-family:var(--f-head);font-weight:700;font-size:.98rem;padding-bottom:6px;border-bottom:1px solid var(--line)}
+.wa-btn{display:inline-flex;align-items:center;gap:8px;background:var(--wa);color:#fff;border:0;border-radius:9px;padding:9px 12px;font-weight:700;font-size:.9rem;width:100%;justify-content:center}
+.selcoord{background:var(--surface-2);border:1px solid var(--line);color:var(--fg);border-radius:8px;padding:8px 10px;font:inherit;font-weight:600}
+.notes{display:flex;flex-direction:column;gap:10px}
+.note{background:var(--surface-2);border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+.note .nt{font-size:.76rem;color:var(--muted);margin-bottom:3px;display:flex;justify-content:space-between;gap:8px}
+.note .nb{font-size:.9rem}
+.noteform{display:flex;gap:8px}
+.noteform textarea{flex:1;min-width:0;resize:vertical;min-height:40px;background:var(--surface-2);border:1px solid var(--line);border-radius:9px;padding:9px 11px;color:var(--fg);font:inherit;font-size:.9rem}
+.addbtn{background:var(--accent);color:#2a1400;border:0;border-radius:9px;padding:0 16px;font-weight:700}
+.consent-ok{color:var(--good);font-weight:700}
+.photos{display:flex;gap:7px}
+.ph{width:46px;height:46px;border-radius:8px;background:repeating-linear-gradient(45deg,var(--surface-2),var(--surface-2) 6px,var(--line) 6px,var(--line) 12px);border:1px solid var(--line);display:grid;place-items:center;font-size:.7rem;color:var(--muted)}
+
+.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%) translateY(20px);background:var(--navy);color:#fff;padding:11px 18px;border-radius:10px;font-size:.9rem;font-weight:600;opacity:0;transition:.25s;z-index:80;box-shadow:var(--shadow)}
+.toast.show{opacity:1;transform:translateX(-50%)}
+.foot{color:var(--muted);font-size:.8rem;text-align:center;margin-top:30px}
+.linklike{background:none;border:0;color:var(--accent-text);font-weight:600;text-decoration:underline;font-size:.82rem}
+@media (max-width:560px){.search input{width:100px}.brand span{display:none}}
+</style>
+
+<header class="hdr">
+  <div class="hdr__in">
+    <div class="brand">
+      <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 1l2.3 7.4L22 11l-7.7 2.6L12 21l-2.3-7.4L2 11l7.7-2.6z"/></svg>
+      <span><b>Elite+</b> CRM</span>
+    </div>
+    <span class="demo-tag">نسخة تجريبية</span>
+    <nav class="tabs" role="tablist">
+      <button class="tab" role="tab" aria-selected="true" data-view="overview">نظرة عامة</button>
+      <button class="tab" role="tab" aria-selected="false" data-view="pipeline">المسار</button>
+      <button class="tab" role="tab" aria-selected="false" data-view="inbox">الرسائل<span class="badge" id="inboxBadge" hidden></span></button>
+      <button class="tab" role="tab" aria-selected="false" data-view="campaigns">الحملات</button>
+      <button class="tab" role="tab" aria-selected="false" data-view="leads">الطلبات</button>
+    </nav>
+    <div class="hdr__right">
+      <div class="search">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="rgba(255,255,255,.7)" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
+        <input id="q" type="search" placeholder="بحث…" autocomplete="off">
+      </div>
+      <select class="sel" id="clinic" aria-label="تصفية حسب العيادة">
+        <option value="all">كل العيادات</option>
+        <option value="turkey">🇹🇷 تركيا</option>
+        <option value="egypt">🇪🇬 مصر</option>
+        <option value="unsure">غير محدد</option>
+      </select>
+      <button class="icon-btn" id="theme" title="تبديل المظهر" aria-label="تبديل المظهر">◐</button>
+    </div>
+  </div>
+</header>
+
+<main>
+  <section class="view" id="view-overview">
+    <div class="vhead"><div><h2>نظرة سريعة اليوم</h2><p>مباشر عبر العيادتين · هدف الرد خلال ساعة</p></div>
+      <button class="linklike" id="reset">إعادة تعيين البيانات</button></div>
+    <div class="kpis" id="kpis"></div>
+    <div class="grid2">
+      <div class="panel"><h3>قمع المسار</h3><div class="funnel" id="funnel"></div></div>
+      <div class="panel"><h3>مصادر الطلبات</h3><div class="srows" id="sources"></div></div>
+    </div>
+    <div class="panel" style="margin-top:16px"><h3>النشاط الأخير</h3><div class="feed" id="feed"></div></div>
+  </section>
+
+  <section class="view" id="view-pipeline" hidden>
+    <div class="vhead"><div><h2>المسار</h2><p>كل طلب حسب المرحلة · الطلبات الجديدة تُظهر مؤقّت الرد خلال ساعة.</p></div></div>
+    <div class="board" id="board"></div>
+  </section>
+
+  <section class="view" id="view-inbox" hidden>
+    <div class="vhead"><div><h2>الرسائل</h2><p>واتساب وإنستغرام وفيسبوك في مكان واحد — ردّ دون مغادرة النظام.</p></div></div>
+    <div class="inbox" id="inbox">
+      <div class="conv-list" id="convList"></div>
+      <div class="thread" id="thread"><div class="inbox-empty">اختر محادثة لعرضها.</div></div>
+    </div>
+  </section>
+
+  <section class="view" id="view-campaigns" hidden>
+    <div class="vhead"><div><h2>الحملات</h2><p>إنفاق الإعلانات مقابل النتائج لكل حملة — أي تسويق يجلب حجوزات فعلية.</p></div></div>
+    <div class="kpis" id="campKpis"></div>
+    <div class="tablewrap"><table>
+      <thead><tr><th>الحملة</th><th>القناة</th><th>الإنفاق</th><th>الطلبات</th><th>مؤهل</th><th>محجوز</th><th>تكلفة الطلب</th><th>تكلفة الحجز</th><th>الإيراد</th><th>العائد</th></tr></thead>
+      <tbody id="campRows"></tbody>
+    </table></div>
+    <p class="foot" style="text-align:start">يتصل بإعلانات ميتا (إنستغرام/فيسبوك) وإعلانات جوجل. تُربط الطلبات بالحملة التي أتى منها كل مريض، فتكون تكلفة الحجز حقيقية لا تقديرية.</p>
+  </section>
+
+  <section class="view" id="view-leads" hidden>
+    <div class="vhead"><div><h2>كل الطلبات</h2><p id="leadcount"></p></div></div>
+    <div class="tablewrap"><table>
+      <thead><tr><th>المريض</th><th>العيادة</th><th>العلاج</th><th>المصدر</th><th>المرحلة</th><th>القيمة المتوقعة</th><th>وصل</th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table></div>
+  </section>
+
+  <p class="foot">Elite+ CRM — نموذج تجريبي للعرض. جميع المرضى والرسائل والأرقام والحملات المعروضة بيانات وهمية.</p>
+</main>
+
+<div class="scrim" id="scrim"></div>
+<aside class="drawer" id="drawer" aria-hidden="true"></aside>
+<div class="toast" id="toast"></div>
+
+<script>
+document.documentElement.setAttribute('dir','rtl');
+document.documentElement.setAttribute('lang','ar');
+const SLA_MIN=60;
+const STAGES=[["new","جديد",'var(--s-new)'],["contacted","تم التواصل",'var(--s-contacted)'],["qualified","مؤهل",'var(--s-qualified)'],["booked","محجوز",'var(--s-booked)'],["lost","خسارة",'var(--s-lost)']];
+const SLABEL=Object.fromEntries(STAGES.map(s=>[s[0],s[1]])), SCOLOR=Object.fromEntries(STAGES.map(s=>[s[0],s[2]]));
+const TREAT={'hair-transplant':'زراعة الشعر','beard-moustache':'زراعة اللحية والشارب','scar':'ندبات وحروق','g-cell':'علاج G-Cell','stem-cell':'الخلايا الجذعية','regenera':'ريجينيرا أكتيفا','prp':'البلازما PRP','meso':'الميزوثيرابي'};
+const FLAG={GB:'🇬🇧',SA:'🇸🇦',AE:'🇦🇪',DE:'🇩🇪',FR:'🇫🇷',EG:'🇪🇬',TR:'🇹🇷',ES:'🇪🇸',KW:'🇰🇼',QA:'🇶🇦',NL:'🇳🇱',IT:'🇮🇹'};
+const CLINIC={turkey:'🇹🇷 تركيا',egypt:'🇪🇬 مصر',unsure:'— غير محدد'};
+const SRC={Instagram:'إنستغرام',Google:'جوجل',Facebook:'فيسبوك',Referral:'ترشيح',WhatsApp:'واتساب'};
+const COORDS=['غير مُسنَد','يوسف · تركيا','مريم · مصر','لينا · دولي'];
+const CHANI={whatsapp:['WA','var(--wa)','واتساب'],instagram:['IG','var(--ig)','إنستغرام'],facebook:['f','var(--fb)','فيسبوك']};
+const SRCI={Instagram:['IG','var(--ig)'],Google:['G','var(--gg)'],Facebook:['f','var(--fb)'],Referral:['↗','var(--muted)'],WhatsApp:['WA','var(--wa)']};
+const now=Date.now(),H=3600e3,D=24*H,M=60000;
+const SEED=[
+ {id:'L1',name:'أحمد الراشد',cc:'SA',clinic:'turkey',treat:'hair-transplant',source:'Instagram',stage:'booked',val:2400,created:now-6*D,month:'2026-12',consent:true,photos:3,coord:'يوسف · تركيا',utm:'ig/bio',notes:[['يوسف',now-5*D,'تحدثنا على واتساب، عرض 3200 بصيلة. سأرسل رابط العربون.'],['يوسف',now-2*D,'تم استلام العربون — محجوز 14 ديسمبر بتقنية DHI.']]},
+ {id:'L2',name:'محمد بن سالم',cc:'AE',clinic:'turkey',treat:'hair-transplant',source:'Google',stage:'qualified',val:2600,created:now-3*D,month:'2027-01',consent:true,photos:4,coord:'يوسف · تركيا',utm:'google/search',notes:[['يوسف',now-2*D,'راجع الطبيب الصور — حالة مناسبة، نوروود 4.']]},
+ {id:'L3',name:'جيمس كارتر',cc:'GB',clinic:'turkey',treat:'beard-moustache',source:'Instagram',stage:'contacted',val:1800,created:now-1*D-5*H,month:'unsure',consent:true,photos:2,coord:'لينا · دولي',utm:'ig/reel',notes:[['لينا',now-20*H,'ردّ على واتساب، يسأل عن مدة التعافي.']]},
+ {id:'L4',name:'فاطمة حسن',cc:'EG',clinic:'egypt',treat:'prp',source:'Facebook',stage:'new',val:320,created:now-4*H,month:'2026-12',consent:true,photos:1,coord:'غير مُسنَد',utm:'fb/ad',notes:[]},
+ {id:'L5',name:'توبياس بيكر',cc:'DE',clinic:'turkey',treat:'hair-transplant',source:'Google',stage:'new',val:2500,created:now-2*H,month:'2027-02',consent:true,photos:3,coord:'غير مُسنَد',utm:'google/search',notes:[]},
+ {id:'L6',name:'عمر خليل',cc:'KW',clinic:'turkey',treat:'hair-transplant',source:'Referral',stage:'booked',val:2800,created:now-9*D,month:'2026-12',consent:true,photos:4,coord:'يوسف · تركيا',utm:'referral',notes:[['يوسف',now-8*D,'مُرشَّح من أحمد. محجوز 9 ديسمبر.']]},
+ {id:'L7',name:'سارة أورتيغا',cc:'ES',clinic:'egypt',treat:'meso',source:'Instagram',stage:'contacted',val:280,created:now-1*D-2*H,month:'2027-01',consent:true,photos:0,coord:'مريم · مصر',utm:'ig/bio',notes:[['مريم',now-22*H,'تريد باقة 4 جلسات. تم إرسال الأسعار.']]},
+ {id:'L8',name:'يوسف دمير',cc:'TR',clinic:'egypt',treat:'scar',source:'WhatsApp',stage:'qualified',val:900,created:now-2*D-3*H,month:'2026-12',consent:true,photos:2,coord:'مريم · مصر',utm:'wa',notes:[['مريم',now-2*D,'حالة ندبة حرق، مناسبة. بانتظار مواعيد السفر.']]},
+ {id:'L9',name:'نورة آل ثاني',cc:'QA',clinic:'turkey',treat:'hair-transplant',source:'Instagram',stage:'new',val:2300,created:now-32*M,month:'unsure',consent:true,photos:2,coord:'غير مُسنَد',utm:'ig/story',notes:[]},
+ {id:'L10',name:'ليام ميرفي',cc:'GB',clinic:'turkey',treat:'regenera',source:'Google',stage:'lost',val:1200,created:now-11*D,month:'',consent:true,photos:1,coord:'لينا · دولي',utm:'google/search',notes:[['لينا',now-7*D,'انقطع بعد عرض السعر. أُغلق — السعر.']]},
+ {id:'L11',name:'خالد عزيز',cc:'AE',clinic:'turkey',treat:'beard-moustache',source:'Facebook',stage:'contacted',val:1900,created:now-1*D,month:'2027-01',consent:true,photos:3,coord:'يوسف · تركيا',utm:'fb/ad',notes:[['يوسف',now-18*H,'مهتم، يقارن بيننا وبين عيادة أخرى.']]},
+ {id:'L12',name:'إيلينا روسي',cc:'IT',clinic:'egypt',treat:'prp',source:'Instagram',stage:'new',val:340,created:now-5*H,month:'2026-12',consent:true,photos:0,coord:'غير مُسنَد',utm:'ig/bio',notes:[]},
+ {id:'L13',name:'عبد الله ناصر',cc:'SA',clinic:'turkey',treat:'hair-transplant',source:'Referral',stage:'qualified',val:2700,created:now-4*D,month:'2027-02',consent:true,photos:4,coord:'يوسف · تركيا',utm:'referral',notes:[['يوسف',now-3*D,'حالة قوية، العائلة تسافر معًا (حالتان).']]},
+ {id:'L14',name:'صوفي دوبوا',cc:'FR',clinic:'egypt',treat:'stem-cell',source:'Google',stage:'contacted',val:1500,created:now-2*D,month:'2027-01',consent:true,photos:1,coord:'مريم · مصر',utm:'google/search',notes:[['مريم',now-1*D-6*H,'شرحنا العلاج، سنرسل الملف التعريفي.']]},
+ {id:'L15',name:'حمد السويدي',cc:'AE',clinic:'turkey',treat:'hair-transplant',source:'Instagram',stage:'booked',val:2900,created:now-14*D,month:'2026-11',consent:true,photos:4,coord:'يوسف · تركيا',utm:'ig/reel',notes:[['يوسف',now-12*D,'محجوز ومكتمل 26 نوفمبر. تمت جدولة المتابعة.']]},
+ {id:'L16',name:'دان فيسر',cc:'NL',clinic:'unsure',treat:'hair-transplant',source:'Google',stage:'new',val:2400,created:now-72*M,month:'unsure',consent:true,photos:0,coord:'غير مُسنَد',utm:'google/search',notes:[]},
+];
+const CAMP=[
+ {name:'زراعة الشعر واللحية — الخليج (ريلز)',channel:'Instagram',spend:1850,leads:4,qualified:2,booked:2,revenue:5300},
+ {name:'علاجات — بريطانيا/أوروبا',channel:'Instagram',spend:540,leads:2,qualified:1,booked:0,revenue:0},
+ {name:'بحث — زراعة الشعر',channel:'Google',spend:1400,leads:5,qualified:1,booked:0,revenue:0},
+ {name:'البلازما واللحية — مصر/الخليج',channel:'Facebook',spend:620,leads:2,qualified:0,booked:0,revenue:0},
+ {name:'ترشيحات المرضى',channel:'Referral',spend:0,leads:2,qualified:2,booked:1,revenue:2800},
+ {name:'عضوي / رابط البايو',channel:'WhatsApp',spend:0,leads:1,qualified:1,booked:0,revenue:0},
+];
+const CONV_SEED=[
+ {id:'C1',lead:'نورة آل ثاني',cc:'QA',channel:'instagram',unread:true,msgs:[['them',now-34*M,'مرحبًا! شاهدت الريل عن زراعة الشعر. كم سعر منطقة التاج؟'],['them',now-33*M,'وهل لديكم مواعيد في يناير؟']]},
+ {id:'C2',lead:'دان فيسر',cc:'NL',channel:'whatsapp',unread:true,msgs:[['them',now-74*M,'Hello, I filled the form on your website. Can someone call me?']]},
+ {id:'C3',lead:'جيمس كارتر',cc:'GB',channel:'whatsapp',unread:false,msgs:[['them',now-21*H,'Thanks for the info 🙏'],['us',now-20*H,'You are welcome, James! Recovery is about 10–14 days. Shedding in week 2–4 is normal.'],['them',now-20*H,'Great, and the price for a full beard?']]},
+ {id:'C4',lead:'فاطمة حسن',cc:'EG',channel:'facebook',unread:true,msgs:[['them',now-4*H,'مرحبا، هل الـ PRP مناسب لتساقط الشعر الخفيف؟']]},
+ {id:'C5',lead:'سارة أورتيغا',cc:'ES',channel:'instagram',unread:false,msgs:[['them',now-23*H,'Hola! مهتمة بباقات الميزوثيرابي'],['us',now-22*H,'أهلًا سارة! الباقة 4 جلسات. أرسل لكِ التفاصيل والسعر؟'],['them',now-22*H,'نعم من فضلك']]},
+];
+const KEY='eliteplus-crm-demo-ar-v1';
+let data=load('data',SEED), conv=load('conv',CONV_SEED);
+function load(k,def){try{const r=localStorage.getItem(KEY+':'+k);if(r)return JSON.parse(r);}catch(e){}return structuredClone(def);}
+function save(){try{localStorage.setItem(KEY+':data',JSON.stringify(data));localStorage.setItem(KEY+':conv',JSON.stringify(conv));}catch(e){}}
+let state={view:'overview',clinic:'all',q:'',open:null,conv:null};
+
+function ago(t){const s=(Date.now()-t)/1000;if(s<3600)return 'قبل '+Math.max(1,Math.round(s/60))+' د';if(s<86400)return 'قبل '+Math.round(s/3600)+' س';return 'قبل '+Math.round(s/86400)+' ي';}
+function money(n){return '€'+Math.round(n).toLocaleString('en-US');}
+function esc(s){return String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));}
+function srcName(s){return SRC[s]||s;}
+function filtered(){return data.filter(l=>(state.clinic==='all'||l.clinic===state.clinic)&&(!state.q||(l.name+' '+TREAT[l.treat]+' '+srcName(l.source)).toLowerCase().includes(state.q.toLowerCase())));}
+function slaFor(l){
+  if(l.stage!=='new')return null;
+  const age=(Date.now()-l.created)/M, left=Math.round(SLA_MIN-age);
+  if(left>15)return{cls:'ok',txt:'خلال '+left+' د'};
+  if(left>0)return{cls:'due',txt:'خلال '+left+' د'};
+  return{cls:'over',txt:'متأخرة '+(age>=120?Math.round(age/60)+' س':Math.abs(left)+' د')};
+}
+function chanDot(ch){const c=SRCI[ch]||CHANI[ch]||['?','var(--muted)'];return `<span class="cdot" style="background:${c[1]}">${c[0]}</span>`;}
+
+function renderKPIs(){
+  const f=filtered();
+  const active=f.filter(l=>['new','contacted','qualified'].includes(l.stage)).length;
+  const booked=f.filter(l=>l.stage==='booked');
+  const newToday=f.filter(l=>Date.now()-l.created<D).length;
+  const overdue=f.filter(l=>l.stage==='new'&&(Date.now()-l.created)/M>SLA_MIN).length;
+  const closed=f.filter(l=>['booked','lost'].includes(l.stage)).length;
+  const conv2=closed?Math.round(booked.length/closed*100):0;
+  const rev=booked.reduce((a,l)=>a+l.val,0);
+  const tiles=[
+    ['طلبات جديدة اليوم',newToday,'في العيادتين','',false],
+    ['متأخرة أكثر من ساعة',overdue,overdue?'تحتاج ردًّا الآن':'ضمن الهدف','',overdue>0],
+    ['قيد المتابعة',active,'يُعمل عليها الآن','',false],
+    ['محجوزة هذا الشهر',booked.length,'حالات مؤكدة','up',false],
+    ['الإيراد المتوقع',money(rev),'من الحالات المحجوزة','up',false],
+    ['نسبة التحويل',conv2+'%','محجوز مقابل مغلق','',false]
+  ];
+  document.getElementById('kpis').innerHTML=tiles.map(t=>`<div class="kpi ${t[4]?'alert':''}"><div class="lab">${t[0]}</div><div class="num tnum">${t[1]}</div><div class="sub ${t[3]}">${t[2]}</div></div>`).join('');
+}
+function renderFunnel(){
+  const f=filtered();
+  const steps=[['الطلبات',f.filter(l=>l.stage!=='lost').length,'var(--s-new)'],
+    ['تم التواصل',f.filter(l=>['contacted','qualified','booked'].includes(l.stage)).length,'var(--s-contacted)'],
+    ['مؤهل',f.filter(l=>['qualified','booked'].includes(l.stage)).length,'var(--s-qualified)'],
+    ['محجوز',f.filter(l=>l.stage==='booked').length,'var(--s-booked)']];
+  const mx=Math.max(1,steps[0][1]);
+  document.getElementById('funnel').innerHTML=steps.map(s=>`<div class="frow"><div class="fl"><span class="dot" style="background:${s[2]}"></span>${s[0]}</div><div class="bar" style="width:${Math.round(s[1]/mx*100)}%;background:${s[2]}"></div><div class="fv tnum">${s[1]}</div></div>`).join('');
+}
+function renderSources(){
+  const f=filtered();const by={};f.forEach(l=>by[l.source]=(by[l.source]||0)+1);
+  const ent=Object.entries(by).sort((a,b)=>b[1]-a[1]);const mx=Math.max(1,...ent.map(e=>e[1]));
+  document.getElementById('sources').innerHTML=ent.map(([k,v])=>`<div class="srow"><span class="nm">${chanDot(k)}${srcName(k)}</span><span class="ct tnum">${v}</span><div class="track"><div class="fill" style="width:${Math.round(v/mx*100)}%;background:${(SRCI[k]||['','var(--accent)'])[1]}"></div></div></div>`).join('');
+}
+function renderFeed(){
+  const ev=[];data.forEach(l=>l.notes.forEach(n=>ev.push({name:l.name,stage:l.stage,who:n[0],t:n[1],text:n[2]})));
+  ev.sort((a,b)=>b.t-a.t);
+  document.getElementById('feed').innerHTML=ev.slice(0,7).map(e=>`<div class="fitem"><span class="fi-dot" style="background:${SCOLOR[e.stage]}"></span><div><div><b>${esc(e.name)}</b> — ${esc(e.text)}</div><div class="fi-t">${esc(e.who)} · ${ago(e.t)}</div></div></div>`).join('')||'<p class="muted" style="font-size:.88rem">لا يوجد نشاط بعد.</p>';
+}
+function renderBoard(){
+  const f=filtered();
+  document.getElementById('board').innerHTML=STAGES.map(([id,label,col])=>{
+    const ls=f.filter(l=>l.stage===id);const val=ls.reduce((a,l)=>a+l.val,0);
+    return `<div class="col"><div class="col__h"><span class="dot" style="background:${col}"></span>${label}<span class="ct tnum">${ls.length}</span><span class="val tnum">${ls.length?money(val):'—'}</span></div>
+    <div class="cards">${ls.map(l=>cardHTML(l)).join('')||'<p class="muted" style="font-size:.82rem;padding:6px">—</p>'}</div></div>`;
+  }).join('');
+}
+function cardHTML(l){const s=slaFor(l);return `<div class="card" data-id="${l.id}" style="--sc:${SCOLOR[l.stage]}"><div class="top"><span class="nm">${esc(l.name)}</span><span class="flag">${FLAG[l.cc]||''}</span></div><div class="tr">${TREAT[l.treat]}</div><div class="meta">${s?`<span class="sla ${s.cls}">${s.txt}</span>`:`<span class="chip">${srcName(l.source)}</span>`}<span class="val tnum">${money(l.val)}</span></div></div>`;}
+function renderTable(){
+  const f=filtered().slice().sort((a,b)=>b.created-a.created);
+  document.getElementById('leadcount').textContent=f.length+' طلب'+(state.clinic!=='all'?' · '+CLINIC[state.clinic]:'');
+  document.getElementById('rows').innerHTML=f.map(l=>`<tr data-id="${l.id}"><td><span class="lead-nm">${FLAG[l.cc]||''} ${esc(l.name)}</span></td><td class="muted">${CLINIC[l.clinic]}</td><td>${TREAT[l.treat]}</td><td class="muted"><span class="chan">${chanDot(l.source)}${srcName(l.source)}</span></td><td><span class="pill" style="background:${SCOLOR[l.stage]}">${SLABEL[l.stage]}</span></td><td class="tnum">${money(l.val)}</td><td class="muted">${ago(l.created)}</td></tr>`).join('');
+}
+function renderCampaigns(){
+  const tot=CAMP.reduce((a,c)=>({spend:a.spend+c.spend,leads:a.leads+c.leads,booked:a.booked+c.booked,revenue:a.revenue+c.revenue}),{spend:0,leads:0,booked:0,revenue:0});
+  const k=[['إنفاق الإعلانات',money(tot.spend)],['الطلبات',tot.leads],['الحجوزات',tot.booked],['تكلفة الحجز',tot.booked?money(tot.spend/tot.booked):'—'],['الإيراد',money(tot.revenue)],['العائد على الإنفاق',tot.spend?(tot.revenue/tot.spend).toFixed(1)+'×':'—']];
+  document.getElementById('campKpis').innerHTML=k.map(t=>`<div class="kpi"><div class="lab">${t[0]}</div><div class="num tnum">${t[1]}</div></div>`).join('');
+  const bestLeads=Math.max(...CAMP.map(c=>c.leads));
+  document.getElementById('campRows').innerHTML=CAMP.slice().sort((a,b)=>b.leads-a.leads).map(c=>{
+    const cpl=c.leads?money(c.spend/c.leads):'—', cpb=c.booked?money(c.spend/c.booked):'—';
+    const roas=c.spend?(c.revenue/c.spend):null;const best=c.leads===bestLeads;
+    return `<tr class="${best?'best':''}"><td style="font-weight:700;cursor:default">${esc(c.name)}${best?' <span class="chip" style="color:var(--good);border-color:var(--good)">الأعلى</span>':''}</td>
+      <td style="cursor:default"><span class="chan">${chanDot(c.channel)}${srcName(c.channel)}</span></td>
+      <td class="tnum" style="cursor:default">${c.spend?money(c.spend):'—'}</td><td class="tnum" style="cursor:default">${c.leads}</td><td class="tnum" style="cursor:default">${c.qualified}</td>
+      <td class="tnum" style="cursor:default;font-weight:700">${c.booked}</td><td class="tnum" style="cursor:default">${cpl}</td><td class="tnum" style="cursor:default">${cpb}</td>
+      <td class="tnum" style="cursor:default">${c.revenue?money(c.revenue):'—'}</td>
+      <td class="tnum" style="cursor:default;font-weight:700;color:${roas===null?'var(--muted)':roas>=1?'var(--good)':'var(--bad)'}">${roas===null?'عضوي':roas.toFixed(1)+'×'}</td></tr>`;
+  }).join('');
+}
+
+function renderInbox(){
+  const list=document.getElementById('convList');
+  const unread=conv.filter(c=>c.unread).length;
+  const b=document.getElementById('inboxBadge');if(unread){b.textContent=unread;b.hidden=false;}else b.hidden=true;
+  list.innerHTML=conv.map(c=>{
+    const last=c.msgs[c.msgs.length-1];const ch=CHANI[c.channel];
+    const waiting=last[0]==='them';const age=(Date.now()-last[1])/M;
+    const sla=waiting?(age>SLA_MIN?`<span class="sla over">متأخرة</span>`:`<span class="sla due">ردّ خلال ${Math.max(1,Math.round(SLA_MIN-age))} د</span>`):`<span class="sla ok">تم الرد</span>`;
+    return `<div class="conv" data-id="${c.id}" aria-current="${state.conv===c.id}"><span class="av" style="background:${ch[1]}">${ch[0]}</span>
+      <div class="cc"><div class="cn">${esc(c.lead)} ${FLAG[c.cc]||''} ${c.unread?'<span class="unread"></span>':''}</div><div class="cm">${esc(last[2])}</div></div>
+      <div class="cr"><span class="ct2">${ago(last[1])}</span>${sla}</div></div>`;
+  }).join('');
+  renderThread();
+}
+function renderThread(){
+  const t=document.getElementById('thread');const c=conv.find(x=>x.id===state.conv);
+  const box=document.getElementById('inbox');
+  if(!c){t.innerHTML='<div class="inbox-empty">اختر محادثة لعرضها.</div>';box.classList.remove('viewing');return;}
+  box.classList.add('viewing');
+  const ch=CHANI[c.channel];const lead=data.find(l=>l.name===c.lead);
+  t.innerHTML=`<div class="th-head"><button class="back" id="thback" aria-label="رجوع">→</button><span class="av" style="background:${ch[1]};width:30px;height:30px">${ch[0]}</span>
+    <div><div class="nm">${esc(c.lead)} ${FLAG[c.cc]||''}</div><div class="sub">${ch[2]} · ${lead?TREAT[lead.treat]:'طلب'}</div></div>
+    ${lead?`<button class="chip" id="openlead" style="margin-inline-start:auto;cursor:pointer">فتح الملف ←</button>`:''}</div>
+    <div class="msgs" id="msgs">${c.msgs.map(m=>`<div class="msg ${m[0]==='them'?'them':'us'}">${esc(m[2])}<div class="mt">${m[0]==='them'?esc(c.lead.split(' ')[0]):'أنت'} · ${ago(m[1])}</div></div>`).join('')}</div>
+    <div class="composer"><div class="row"><textarea id="reply" placeholder="اكتب ردًّا…"></textarea><button class="send" id="send">إرسال</button></div>
+    <div class="win-note">🟢 ضمن نافذة الـ24 ساعة — تُرسل الرسائل مباشرة.</div></div>`;
+  const msgs=t.querySelector('#msgs');msgs.scrollTop=msgs.scrollHeight;
+  t.querySelector('#thback').onclick=()=>{state.conv=null;renderInbox();};
+  const ol=t.querySelector('#openlead');if(ol)ol.onclick=()=>{if(lead)openLead(lead.id);};
+  const send=()=>{const v=t.querySelector('#reply').value.trim();if(!v)return;c.msgs.push(['us',Date.now(),v]);c.unread=false;save();renderInbox();toast('تم إرسال الرسالة إلى '+c.lead);};
+  t.querySelector('#send').onclick=send;
+  t.querySelector('#reply').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();send();}});
+}
+
+function renderAll(){renderKPIs();renderFunnel();renderSources();renderFeed();renderBoard();renderTable();renderCampaigns();renderInbox();if(state.open)renderDrawer();}
+
+function openLead(id){state.open=id;renderDrawer();document.getElementById('scrim').classList.add('open');const d=document.getElementById('drawer');d.classList.add('open');d.setAttribute('aria-hidden','false');}
+function closeLead(){state.open=null;document.getElementById('scrim').classList.remove('open');const d=document.getElementById('drawer');d.classList.remove('open');d.setAttribute('aria-hidden','true');}
+function renderDrawer(){
+  const l=data.find(x=>x.id===state.open);if(!l)return;
+  const d=document.getElementById('drawer');const s=slaFor(l);
+  d.innerHTML=`<div class="dr__h"><div><div class="dr__nm">${FLAG[l.cc]||''} ${esc(l.name)}</div><div class="dr__sub">${TREAT[l.treat]} · ${CLINIC[l.clinic]}</div></div><button class="x" id="drx" aria-label="إغلاق">✕</button></div>
+  <div class="dr__b">
+    ${s?`<div class="field"><span class="k">هدف الرد</span><div><span class="sla ${s.cls}">${s.txt} · هدف ساعة</span></div></div>`:''}
+    <div class="field"><span class="k">المرحلة</span><div class="stagebtns">${STAGES.map(st=>`<button class="sbtn" data-stage="${st[0]}" aria-current="${l.stage===st[0]}" style="${l.stage===st[0]?`background:${st[2]};color:#fff;border-color:transparent`:''}">${st[1]}</button>`).join('')}</div></div>
+    <button class="wa-btn" id="wabtn"><svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor"><path d="M.5 23.5l1.6-6A11.4 11.4 0 1 1 12 23.4a11.5 11.5 0 0 1-5.5-1.4zM12 2.3A9.3 9.3 0 0 0 4 16.3l.3.5-1 3.5 3.6-.9.5.3A9.3 9.3 0 1 0 12 2.3z"/></svg> مراسلة على واتساب</button>
+    <div class="dl">
+      <div><div class="k">الهاتف</div><div class="v ltr tnum">+971 50 •••  4821</div></div>
+      <div><div class="k">الدولة</div><div class="v">${FLAG[l.cc]||''} ${l.cc}</div></div>
+      <div><div class="k">الشهر المفضل</div><div class="v ltr">${l.month==='unsure'||!l.month?'غير محدد':l.month}</div></div>
+      <div><div class="k">القيمة المتوقعة</div><div class="v tnum">${money(l.val)}</div></div>
+      <div><div class="k">الموافقة</div><div class="v consent-ok">✓ مُعطاة</div></div>
+      <div><div class="k">وصل</div><div class="v">${ago(l.created)}</div></div>
+    </div>
+    <div class="field"><span class="k">الصور (${l.photos})</span><div class="photos">${l.photos?Array.from({length:l.photos}).map(()=>'<div class="ph">🔒</div>').join(''):'<span class="muted" style="font-size:.86rem">لا توجد صور</span>'}</div></div>
+    <div class="field"><span class="k">المنسق المسؤول</span><select class="selcoord" id="coord">${COORDS.map(c=>`<option ${l.coord===c?'selected':''}>${c}</option>`).join('')}</select></div>
+    <div class="field"><span class="k">المصدر</span><div class="v" style="font-weight:600;font-size:.88rem"><span class="chan">${chanDot(l.source)}${srcName(l.source)}</span> · <span class="muted ltr">utm: ${esc(l.utm)}</span></div></div>
+    <div>
+      <div class="sec-t" style="margin-bottom:10px">الملاحظات والسجل</div>
+      <div class="notes" id="notes">${l.notes.slice().reverse().map(n=>`<div class="note"><div class="nt"><span>${esc(n[0])}</span><span>${ago(n[1])}</span></div><div class="nb">${esc(n[2])}</div></div>`).join('')||'<p class="muted" style="font-size:.86rem">لا ملاحظات بعد — أضف الأولى أدناه.</p>'}</div>
+      <div class="noteform" style="margin-top:10px"><textarea id="notetext" placeholder="أضف ملاحظة…"></textarea><button class="addbtn" id="addnote">إضافة</button></div>
+    </div>
+  </div>`;
+  d.querySelector('#drx').onclick=closeLead;
+  d.querySelector('#wabtn').onclick=()=>{closeLead();const c=conv.find(x=>x.lead===l.name);if(c){state.conv=c.id;switchView('inbox');renderInbox();}else toast('فتح محادثة واتساب مع '+l.name+' …');};
+  d.querySelectorAll('.sbtn').forEach(b=>b.onclick=()=>{l.stage=b.dataset.stage;save();renderAll();toast(l.name+' ← '+SLABEL[l.stage]);});
+  d.querySelector('#coord').onchange=e=>{l.coord=e.target.value;save();toast('أُسنِد إلى '+l.coord);renderFeed();};
+  d.querySelector('#addnote').onclick=()=>{const t=d.querySelector('#notetext').value.trim();if(!t)return;l.notes.push([l.coord==='غير مُسنَد'?'أنت':l.coord.split(' · ')[0],Date.now(),t]);save();renderDrawer();renderFeed();toast('تمت إضافة الملاحظة');};
+}
+let toastT;function toast(m){const el=document.getElementById('toast');el.textContent=m;el.classList.add('show');clearTimeout(toastT);toastT=setTimeout(()=>el.classList.remove('show'),2200);}
+
+function switchView(v){state.view=v;document.querySelectorAll('.tab').forEach(x=>x.setAttribute('aria-selected',x.dataset.view===v));document.querySelectorAll('.view').forEach(s=>s.hidden=s.id!=='view-'+v);}
+document.querySelectorAll('.tab').forEach(t=>t.onclick=()=>switchView(t.dataset.view));
+document.getElementById('q').oninput=e=>{state.q=e.target.value;renderAll();};
+document.getElementById('clinic').onchange=e=>{state.clinic=e.target.value;renderAll();};
+document.getElementById('scrim').onclick=closeLead;
+document.addEventListener('keydown',e=>{if(e.key==='Escape')closeLead();});
+document.getElementById('board').addEventListener('click',e=>{const c=e.target.closest('.card');if(c)openLead(c.dataset.id);});
+document.getElementById('rows').addEventListener('click',e=>{const r=e.target.closest('tr');if(r)openLead(r.dataset.id);});
+document.getElementById('convList').addEventListener('click',e=>{const c=e.target.closest('.conv');if(c){state.conv=c.dataset.id;const cv=conv.find(x=>x.id===c.dataset.id);if(cv)cv.unread=false;save();renderInbox();}});
+document.getElementById('reset').onclick=()=>{data=structuredClone(SEED);conv=structuredClone(CONV_SEED);save();closeLead();state.conv=null;renderAll();toast('تمت إعادة تعيين البيانات');};
+document.getElementById('theme').onclick=()=>{const r=document.documentElement;const cur=r.getAttribute('data-theme');const next=cur==='dark'?'light':cur==='light'?'dark':(matchMedia('(prefers-color-scheme: dark)').matches?'light':'dark');r.setAttribute('data-theme',next);try{localStorage.setItem('crm-theme',next);}catch(e){}};
+try{const th=localStorage.getItem('crm-theme');if(th)document.documentElement.setAttribute('data-theme',th);}catch(e){}
+renderAll();
+</script>
+</head>
+<body></body>
+</html>
