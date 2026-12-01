@@ -7,23 +7,243 @@
   "content": {
     "en": {
       "name": "G-Cell Hair Therapy",
-      "short": "A regenerative hair therapy. Your doctor assesses whether it suits your type of hair loss."
+      "short": "A regenerative therapy that uses cells from a small sample of your own scalp to support weak and dormant follicles.",
+      "intro": "G-Cell is a non-surgical, regenerative hair therapy that uses cells from your own scalp. Under local anaesthetic, a small sample (about 2 mm) is taken from an area of healthy growth. The tissue — which contains hair-follicle cells and growth factors — is processed in a closed, sterile system into a fine suspension and injected into the thinning areas on the same day. The aim is to support weak and dormant follicles, not to add new hair. It is a newer, still-developing treatment, and results vary from person to person.",
+      "whoFor": [
+        "Men and women with early to moderate thinning where follicles are still present",
+        "Patients who want to support or prolong the result of a hair transplant",
+        "People who are not ready for, or not suited to, surgery",
+        "Those who understand this is a newer treatment and that results vary"
+      ],
+      "steps": [
+        {
+          "t": "Assessment",
+          "d": "The doctor confirms the type of hair loss and checks whether G-Cell is suitable for you."
+        },
+        {
+          "t": "Scalp sample",
+          "d": "Under local anaesthetic, a small sample is taken from an area of healthy growth. This part takes about 20 minutes."
+        },
+        {
+          "t": "Processing",
+          "d": "The tissue is processed in a closed, sterile system into a fine cell suspension."
+        },
+        {
+          "t": "Injection",
+          "d": "The suspension is injected into the thinning areas the same day. This part takes about 30 minutes."
+        }
+      ],
+      "stay": "A single same-day session of about 1 to 2 hours; no overnight stay. Some patients are advised a short course or a yearly top-up — your doctor will tell you what suits your case. You can usually fly the next day.",
+      "faq": [
+        {
+          "q": "Is G-Cell the same as a hair transplant?",
+          "a": "No. A transplant moves hair follicles to create new growth. G-Cell injects cells to support the follicles you already have; it does not add new hair."
+        },
+        {
+          "q": "How is it different from stem cell hair therapy?",
+          "a": "Both are regenerative. G-Cell uses a small sample of your own scalp; our stem cell therapy uses a small sample of your own fat. Your doctor advises which fits your case."
+        },
+        {
+          "q": "When will I see results?",
+          "a": "Results are usually assessed at 3 to 6 months and vary from person to person."
+        },
+        {
+          "q": "Is it painful?",
+          "a": "The scalp is numbed with local anaesthetic. Most people feel only mild tenderness afterwards."
+        }
+      ]
     },
     "ar": {
       "name": "علاج الشعر G-Cell",
-      "short": "علاج تجديدي للشعر، ويقيّم الطبيب مدى ملاءمته لنوع تساقط الشعر لديك."
+      "short": "علاج تجديدي يستخدم خلايا من عيّنة صغيرة من فروة رأسك لدعم البصيلات الضعيفة والخاملة.",
+      "intro": "علاج G-Cell علاج تجديدي غير جراحي يستخدم خلايا من فروة رأسك أنت. تحت التخدير الموضعي تُؤخذ عيّنة صغيرة (نحو 2 مم) من منطقة نموّها سليم. تُعالَج الأنسجة — التي تحتوي على خلايا بصيلات الشعر وعوامل نمو — في نظام مغلق ومعقّم لتتحوّل إلى معلّق دقيق يُحقن في المناطق الخفيفة في اليوم نفسه. الهدف دعم البصيلات الضعيفة والخاملة لا إضافة شعر جديد. وهو علاج حديث ما زال قيد التطوير، وتختلف النتائج من شخص لآخر.",
+      "whoFor": [
+        "الرجال والنساء في المراحل المبكرة إلى المتوسطة من الخفّة حيث ما زالت البصيلات موجودة",
+        "من يرغب في دعم نتيجة زراعة الشعر أو إطالة أمدها",
+        "من ليس مستعدًا للجراحة أو غير مناسب لها",
+        "من يدرك أنه علاج حديث وأن النتائج تختلف"
+      ],
+      "steps": [
+        {
+          "t": "التقييم",
+          "d": "يحدد الطبيب نوع التساقط ويتأكد من ملاءمة علاج G-Cell لحالتك."
+        },
+        {
+          "t": "عيّنة من فروة الرأس",
+          "d": "تحت التخدير الموضعي تُؤخذ عيّنة صغيرة من منطقة نموّها سليم، ويستغرق ذلك نحو 20 دقيقة."
+        },
+        {
+          "t": "المعالجة",
+          "d": "تُعالَج الأنسجة في نظام مغلق ومعقّم لتتحوّل إلى معلّق خلوي دقيق."
+        },
+        {
+          "t": "الحقن",
+          "d": "يُحقن المعلّق في المناطق الخفيفة في اليوم نفسه، ويستغرق ذلك نحو 30 دقيقة."
+        }
+      ],
+      "stay": "جلسة واحدة في اليوم نفسه مدتها نحو ساعة إلى ساعتين دون مبيت. يُنصح بعض المرضى بجلسات قليلة متتابعة أو جلسة سنوية للمحافظة على النتيجة، ويحدد الطبيب ما يناسب حالتك. وعادةً يمكنك السفر في اليوم التالي.",
+      "faq": [
+        {
+          "q": "هل علاج G-Cell مثل زراعة الشعر؟",
+          "a": "لا. الزراعة تنقل بصيلات الشعر لإنشاء نمو جديد، أما G-Cell فيحقن خلايا لدعم البصيلات الموجودة لديك ولا يضيف شعرًا جديدًا."
+        },
+        {
+          "q": "ما الفرق بينه وبين علاج الشعر بالخلايا الجذعية؟",
+          "a": "كلاهما علاج تجديدي. يستخدم G-Cell عيّنة صغيرة من فروة رأسك، بينما يستخدم علاج الخلايا الجذعية عندنا عيّنة صغيرة من دهونك. ويحدد الطبيب الأنسب لحالتك."
+        },
+        {
+          "q": "متى تظهر النتائج؟",
+          "a": "تُقيّم النتائج عادةً بعد 3 إلى 6 أشهر، وتختلف من شخص لآخر."
+        },
+        {
+          "q": "هل هو مؤلم؟",
+          "a": "تُخدَّر فروة الرأس موضعيًا، ويشعر معظم الناس بألم خفيف فقط بعد الجلسة."
+        }
+      ]
     },
     "tr": {
       "name": "G-Cell Saç Tedavisi",
-      "short": "Rejeneratif bir saç tedavisi. Saç dökülmenize uygun olup olmadığını doktorunuz değerlendirir."
+      "short": "Zayıf ve uykudaki kökleri desteklemek için kendi saçlı derinizden alınan küçük bir örnekteki hücreleri kullanan rejeneratif bir tedavi.",
+      "intro": "G-Cell, kendi saçlı derinizin hücrelerini kullanan cerrahi olmayan, rejeneratif bir saç tedavisidir. Lokal anestezi altında, sağlıklı saçın bulunduğu bir bölgeden küçük bir örnek (yaklaşık 2 mm) alınır. Saç kökü hücreleri ve büyüme faktörleri içeren doku, kapalı ve steril bir sistemde ince bir süspansiyona dönüştürülür ve aynı gün seyrek bölgelere enjekte edilir. Amaç yeni saç eklemek değil, zayıf ve uykudaki kökleri desteklemektir. Yeni ve hâlâ gelişmekte olan bir tedavidir ve sonuçlar kişiden kişiye değişir.",
+      "whoFor": [
+        "Köklerin hâlâ bulunduğu, erken veya orta derecede seyrelmesi olan kadın ve erkekler",
+        "Saç ekiminin sonucunu desteklemek veya kalıcılığını uzatmak isteyenler",
+        "Ameliyata hazır olmayan veya uygun olmayan kişiler",
+        "Bunun yeni bir tedavi olduğunu ve sonuçların değiştiğini bilenler"
+      ],
+      "steps": [
+        {
+          "t": "Değerlendirme",
+          "d": "Doktor dökülmenin türünü belirler ve G-Cell'in size uygun olup olmadığını kontrol eder."
+        },
+        {
+          "t": "Saçlı deri örneği",
+          "d": "Lokal anestezi altında, sağlıklı saçın bulunduğu bir bölgeden küçük bir örnek alınır. Bu bölüm yaklaşık 20 dakika sürer."
+        },
+        {
+          "t": "İşleme",
+          "d": "Doku, kapalı ve steril bir sistemde ince bir hücre süspansiyonuna dönüştürülür."
+        },
+        {
+          "t": "Enjeksiyon",
+          "d": "Süspansiyon aynı gün seyrek bölgelere enjekte edilir. Bu bölüm yaklaşık 30 dakika sürer."
+        }
+      ],
+      "stay": "Aynı gün içinde yaklaşık 1–2 saatlik tek seans; geceleme yok. Bazı hastalara kısa bir seans dizisi veya yılda bir idame seansı önerilir; doktorunuz size uygun olanı söyler. Genellikle ertesi gün uçabilirsiniz.",
+      "faq": [
+        {
+          "q": "G-Cell, saç ekimiyle aynı şey mi?",
+          "a": "Hayır. Ekim, yeni saç oluşturmak için saç köklerini taşır. G-Cell, mevcut kökleri desteklemek için hücre enjekte eder; yeni saç eklemez."
+        },
+        {
+          "q": "Kök hücre saç tedavisinden farkı nedir?",
+          "a": "Her ikisi de rejeneratiftir. G-Cell kendi saçlı derinizden küçük bir örnek, kök hücre tedavimiz ise kendi yağınızdan küçük bir örnek kullanır. Hangisinin uygun olduğunu doktorunuz önerir."
+        },
+        {
+          "q": "Sonuçları ne zaman görürüm?",
+          "a": "Sonuçlar genellikle 3–6 ayda değerlendirilir ve kişiden kişiye değişir."
+        },
+        {
+          "q": "Ağrılı mı?",
+          "a": "Saçlı deri lokal anesteziyle uyuşturulur. Çoğu kişi sonrasında yalnızca hafif bir hassasiyet hisseder."
+        }
+      ]
     },
     "de": {
       "name": "G-Cell-Haartherapie",
-      "short": "Eine regenerative Haartherapie. Ihr Arzt prüft, ob sie für Ihre Form des Haarausfalls geeignet ist."
+      "short": "Eine regenerative Therapie, die Zellen aus einer kleinen Probe Ihrer eigenen Kopfhaut nutzt, um geschwächte und ruhende Follikel zu unterstützen.",
+      "intro": "G-Cell ist eine nicht-chirurgische, regenerative Haartherapie, die Zellen aus Ihrer eigenen Kopfhaut nutzt. Unter örtlicher Betäubung wird aus einem Bereich mit gesundem Wuchs eine kleine Probe (etwa 2 mm) entnommen. Das Gewebe – das Haarfollikelzellen und Wachstumsfaktoren enthält – wird in einem geschlossenen, sterilen System zu einer feinen Suspension aufbereitet und noch am selben Tag in die lichten Stellen injiziert. Ziel ist es, geschwächte und ruhende Follikel zu unterstützen, nicht neues Haar hinzuzufügen. Es ist eine neuere, noch in Entwicklung befindliche Behandlung, und die Ergebnisse sind von Person zu Person unterschiedlich.",
+      "whoFor": [
+        "Männer und Frauen mit früher bis mittlerer Ausdünnung, bei denen noch Follikel vorhanden sind",
+        "Patienten, die das Ergebnis einer Haartransplantation unterstützen oder verlängern möchten",
+        "Menschen, die für eine Operation nicht bereit oder nicht geeignet sind",
+        "Menschen, die wissen, dass es sich um eine neuere Behandlung mit unterschiedlichen Ergebnissen handelt"
+      ],
+      "steps": [
+        {
+          "t": "Untersuchung",
+          "d": "Der Arzt bestimmt die Art des Haarausfalls und prüft, ob G-Cell für Sie geeignet ist."
+        },
+        {
+          "t": "Kopfhautprobe",
+          "d": "Unter örtlicher Betäubung wird aus einem Bereich mit gesundem Wuchs eine kleine Probe entnommen. Dieser Teil dauert etwa 20 Minuten."
+        },
+        {
+          "t": "Aufbereitung",
+          "d": "Das Gewebe wird in einem geschlossenen, sterilen System zu einer feinen Zellsuspension aufbereitet."
+        },
+        {
+          "t": "Injektion",
+          "d": "Die Suspension wird noch am selben Tag in die lichten Stellen injiziert. Dieser Teil dauert etwa 30 Minuten."
+        }
+      ],
+      "stay": "Eine Sitzung am selben Tag von etwa 1 bis 2 Stunden, ohne Übernachtung. Manchen Patienten wird eine kurze Behandlungsreihe oder eine jährliche Auffrischung empfohlen – Ihr Arzt sagt Ihnen, was zu Ihrem Fall passt. In der Regel können Sie am nächsten Tag fliegen.",
+      "faq": [
+        {
+          "q": "Ist G-Cell dasselbe wie eine Haartransplantation?",
+          "a": "Nein. Bei einer Transplantation werden Haarfollikel versetzt, um neuen Wuchs zu schaffen. G-Cell injiziert Zellen, um die bereits vorhandenen Follikel zu unterstützen; es fügt kein neues Haar hinzu."
+        },
+        {
+          "q": "Worin unterscheidet es sich von der Stammzell-Haartherapie?",
+          "a": "Beide sind regenerativ. G-Cell verwendet eine kleine Probe Ihrer eigenen Kopfhaut, unsere Stammzelltherapie eine kleine Probe Ihres eigenen Fetts. Welche passt, empfiehlt Ihr Arzt."
+        },
+        {
+          "q": "Wann sehe ich Ergebnisse?",
+          "a": "Die Ergebnisse werden meist nach 3 bis 6 Monaten beurteilt und sind von Person zu Person unterschiedlich."
+        },
+        {
+          "q": "Ist es schmerzhaft?",
+          "a": "Die Kopfhaut wird örtlich betäubt. Die meisten Menschen spüren danach nur eine leichte Empfindlichkeit."
+        }
+      ]
     },
     "es": {
       "name": "Terapia capilar G-Cell",
-      "short": "Una terapia capilar regenerativa. Su médico valora si es adecuada para su tipo de caída."
+      "short": "Una terapia regenerativa que usa células de una pequeña muestra de su propio cuero cabelludo para apoyar los folículos débiles y dormidos.",
+      "intro": "G-Cell es una terapia capilar regenerativa y no quirúrgica que usa células de su propio cuero cabelludo. Con anestesia local se toma una pequeña muestra (de unos 2 mm) de una zona de crecimiento sano. El tejido —que contiene células del folículo piloso y factores de crecimiento— se procesa en un sistema cerrado y estéril hasta obtener una suspensión fina que se inyecta en las zonas débiles el mismo día. El objetivo es apoyar los folículos débiles y dormidos, no añadir pelo nuevo. Es un tratamiento reciente y aún en desarrollo, y los resultados varían de una persona a otra.",
+      "whoFor": [
+        "Hombres y mujeres con debilitamiento leve o moderado donde aún hay folículos",
+        "Pacientes que quieren apoyar o prolongar el resultado de un injerto capilar",
+        "Personas que no están preparadas para la cirugía o no son aptas para ella",
+        "Quien entiende que es un tratamiento reciente y que los resultados varían"
+      ],
+      "steps": [
+        {
+          "t": "Valoración",
+          "d": "El médico confirma el tipo de caída y comprueba si G-Cell es adecuado para usted."
+        },
+        {
+          "t": "Muestra del cuero cabelludo",
+          "d": "Con anestesia local se toma una pequeña muestra de una zona de crecimiento sano. Esta parte dura unos 20 minutos."
+        },
+        {
+          "t": "Procesado",
+          "d": "El tejido se procesa en un sistema cerrado y estéril hasta obtener una suspensión celular fina."
+        },
+        {
+          "t": "Inyección",
+          "d": "La suspensión se inyecta en las zonas débiles el mismo día. Esta parte dura unos 30 minutos."
+        }
+      ],
+      "stay": "Una sola sesión el mismo día de alrededor de 1 a 2 horas, sin pernoctar. A algunos pacientes se les aconseja una serie corta de sesiones o una sesión anual de mantenimiento; su médico le dirá qué conviene a su caso. Por lo general puede volar al día siguiente.",
+      "faq": [
+        {
+          "q": "¿Es G-Cell lo mismo que un injerto capilar?",
+          "a": "No. Un injerto traslada folículos para crear crecimiento nuevo. G-Cell inyecta células para apoyar los folículos que ya tiene; no añade pelo nuevo."
+        },
+        {
+          "q": "¿En qué se diferencia de la terapia capilar con células madre?",
+          "a": "Ambas son regenerativas. G-Cell usa una pequeña muestra de su propio cuero cabelludo; nuestra terapia con células madre usa una pequeña muestra de su propia grasa. Su médico le aconseja cuál conviene a su caso."
+        },
+        {
+          "q": "¿Cuándo veré resultados?",
+          "a": "Los resultados suelen valorarse a los 3 a 6 meses y varían de una persona a otra."
+        },
+        {
+          "q": "¿Es doloroso?",
+          "a": "El cuero cabelludo se anestesia localmente. La mayoría de las personas solo notan una leve molestia después."
+        }
+      ]
     }
   }
 }
