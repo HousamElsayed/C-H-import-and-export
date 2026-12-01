@@ -1,0 +1,27 @@
+# Pings the Supabase project every 3 days so the free tier never pauses it
+# (a paused project means the website's lead form silently stops saving leads).
+# The key below is the PUBLISHABLE/anon key — public by design; row-level security
+# blocks it from reading or writing any data. Remove this workflow after upgrading
+# to a paid Supabase plan, which never pauses.
+name: Supabase keep-alive
+on:
+  schedule:
+    - cron: "41 7 */3 * *"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping Supabase (keepalive RPC)
+        env:
+          URL: https://wrkotkzgdzlpbbsgcoug.supabase.co
+          KEY: sb_publishable_nMFvtOnRa5kxStg9JyelLA_B-5tWz0R
+        run: |
+          code=$(curl -s -o /dev/null -w '%{http_code}' -X POST \
+            -H "apikey: $KEY" -H "Authorization: Bearer $KEY" \
+            -H "Content-Type: application/json" -d '{}' \
+            --max-time 30 "$URL/rest/v1/rpc/keepalive")
+          echo "keepalive HTTP $code"
+          [ "$code" = "200" ] || { echo "::error::keepalive returned $code"; exit 1; }
