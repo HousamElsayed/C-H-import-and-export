@@ -187,6 +187,12 @@ const bCity = (b, lang) => b.city?.[lang] ?? null;
 const bDoctors = (b) => DOCTORS.filter((d) => d.branch === b.slug);
 const bResults = (b) => RESULTS.filter((r) => r.branch === b.slug);
 const FLAG = { TR: '🇹🇷', EG: '🇪🇬' };
+const CCODE = { TR: 'TR', EG: 'EGY' };
+// Flag on desktop, short country code on phones (CSS swaps them).
+function ccTag(code) {
+  if (!code) return '';
+  return `<span class="cc"><span class="cc__flag" aria-hidden="true">${FLAG[code] ?? ''}</span><span class="cc__code">${esc(CCODE[code] ?? code)}</span></span>`;
+}
 
 function trustItems(lang, short = false, b = null) {
   const L = I[lang].trust; const s = cfg.stats; const items = [];
@@ -322,7 +328,7 @@ function layout({ lang, key, p = '', title, desc, body, ld = [], pageName, noind
   const trust = trustItems(lang);
   const headerNav = [['results', 'results/'], ['journey', 'journey/'], ['about', 'about/'], ['contact', 'contact/']];
   const mega = byCategory().map(({ cat, items }) => `<div class="mega__col"><p class="mega__h">${starMark('mega__star')}${esc(L.categories[cat].name)}</p><ul>${items.map(({ s, i }) => `<li><a class="mega__link" href="${href(lang, `services/${s.slug}/`)}">${svcName(s, lang, i)}</a></li>`).join('')}${cat === 'transplant' ? `<li><a class="mega__link mega__link--tech" href="${href(lang, 'fue-dhi/')}"${key === 'fue-dhi' ? ' aria-current="page"' : ''}>${esc(L.techniques.nav)}</a></li>` : ''}</ul></div>`).join('');
-  const clinicsMenu = BRANCHES.map((b) => `<li><a href="${href(lang, `${b.slug}/`)}" data-branch-link="${b.slug}"${branch?.slug === b.slug ? ' aria-current="page"' : ''}><span class="flag" aria-hidden="true">${FLAG[b.countryCode] ?? ''}</span><span>${esc(bCountry(b, lang))}</span><small class="clinics__yours" hidden>${esc(L.branch.yours)}</small></a></li>`).join('');
+  const clinicsMenu = BRANCHES.map((b) => `<li><a href="${href(lang, `${b.slug}/`)}" data-branch-link="${b.slug}"${branch?.slug === b.slug ? ' aria-current="page"' : ''}><span class="flag" aria-hidden="true">${ccTag(b.countryCode)}</span><span>${esc(bCountry(b, lang))}</span><small class="clinics__yours" hidden>${esc(L.branch.yours)}</small></a></li>`).join('');
   const langMenu = LANGS.map((l) => `<li><a href="${href(l, p)}" hreflang="${l}" lang="${l}" data-lang-link="${l}"${l === lang ? ' aria-current="true"' : ''}><span class="lang__code">${I[l].lang.code}</span><span>${esc(I[l].lang.name)}</span></a></li>`).join('');
   const wa = waHref(lang, pageName, branch);
   const waAttr = branch ? '' : ' data-wa-main';
@@ -373,7 +379,7 @@ function layout({ lang, key, p = '', title, desc, body, ld = [], pageName, noind
   <div class="wrap ftr__grid">
     <div class="ftr__brand">${logo(lang, 'dark')}<p>${esc(L.footer.desc)}</p>${socialList(lang, 'ftr__social')}</div>
     <div><h2 class="ftr__h">${esc(L.footer.clinics)}</h2>
-      <ul class="ftr__contact">${BRANCHES.map((b) => `<li class="ftr__branch"><a href="${href(lang, `${b.slug}/`)}"><strong>${FLAG[b.countryCode] ?? ''} ${esc(bCountry(b, lang))}</strong></a></li>`).join('')}</ul>
+      <ul class="ftr__contact">${BRANCHES.map((b) => `<li class="ftr__branch"><a href="${href(lang, `${b.slug}/`)}"><strong>${ccTag(b.countryCode)} ${esc(bCountry(b, lang))}</strong></a></li>`).join('')}</ul>
     </div>
     <div><h2 class="ftr__h">${esc(L.footer.services)}</h2><ul>${cfg.services.map((s, i) => `<li><a href="${href(lang, `services/${s.slug}/`)}">${svcName(s, lang, i)}</a></li>`).join('')}</ul></div>
     <div><h2 class="ftr__h">${esc(L.footer.patients)}</h2><ul><li><a href="${href(lang, 'fue-dhi/')}">${esc(L.techniques.nav)}</a></li>${['journey', 'results', 'about', 'faq'].map((k) => `<li><a href="${href(lang, k + '/')}">${esc(L.nav[k])}</a></li>`).join('')}</ul></div>
@@ -657,7 +663,7 @@ function clinicsSection(lang) {
     const photo = b.photos?.[0] ? `<img src="${imgSrc(b.photos[0])}" alt="" loading="lazy" width="800" height="500">` : b.heroPhoto ? `<img src="${imgSrc(b.heroPhoto)}" alt="" loading="lazy" width="800" height="500">` : phImg('service', n + 1, '');
     return `<article class="bcard" data-branch-card="${b.slug}">
       <a class="bcard__link" href="${href(lang, `${b.slug}/`)}" data-branch-link="${b.slug}">
-        <div class="bcard__img">${photo}<span class="bcard__flag" aria-hidden="true">${FLAG[b.countryCode] ?? ''}</span></div>
+        <div class="bcard__img">${photo}<span class="bcard__flag">${ccTag(b.countryCode)}</span></div>
         <div class="bcard__body">
           <h3>${esc(bCountry(b, lang))}</h3>
           <p class="bcard__city">${bCity(b, lang) ? esc(bCity(b, lang)) : todo('city', `branches/${b.slug}.city`)}</p>
@@ -685,7 +691,7 @@ function branchPage(lang, b) {
   const body = `
 <section class="phero phero--branch">${raysSvg('phero__rays')}<div class="wrap split">
   <div>${bc.html}<p class="eyebrow">${starMark('eyebrow__star')}<span>${esc(f(B.eyebrow))}</span></p>
-    <h1 id="page-title" class="duo"><span class="duo__a">${esc(B.h1a)}</span> <span class="duo__b">${FLAG[b.countryCode] ?? ''} ${esc(f(B.h1b))}</span></h1>
+    <h1 id="page-title" class="duo"><span class="duo__a">${esc(B.h1a)}</span> <span class="duo__b">${ccTag(b.countryCode)} ${esc(f(B.h1b))}</span></h1>
     <p class="phero__sub">${esc(f(B.pageSub))}</p>
     ${b.story?.[lang] ? `<p>${esc(b.story[lang])}</p>` : ''}
     ${ctaRow(lang, `${L.meta.siteName} ${country}`, false, b)}
@@ -698,9 +704,9 @@ function branchPage(lang, b) {
     <ul class="contact-list">
       ${row('pin', P.address, addressBlock(lang, b))}
       ${row('wa', 'WhatsApp', `<p>${b.whatsapp ? `<a href="${waHref(lang, `${L.meta.siteName} ${country}`, b)}" target="_blank" rel="noopener" dir="ltr" data-ev="whatsapp_click">+${esc(b.whatsapp)}</a>` : todo('WhatsApp', `branches/${b.slug}.whatsapp`)}</p>`)}
-      ${row('phone', P.phone, `<p>${b.phone ? `<a href="tel:${esc(b.phone.replace(/\s/g, ''))}" dir="ltr" data-ev="phone_click">${esc(b.phone)}</a>` : todo('phone', `branches/${b.slug}.phone`)}</p>`)}
-      ${row('mail', P.email, `<p>${b.email ? `<a href="mailto:${esc(b.email)}">${esc(b.email)}</a>` : todo('email', `branches/${b.slug}.email`)}</p>`)}
-      ${row('clock', P.hours, `<p>${b.hours ? b.hours.map((x) => `<span dir="ltr">${esc(x)}</span>`).join('<br>') : todo('opening hours', `branches/${b.slug}.hours`)}</p>`)}
+      ${b.phone ? row('phone', P.phone, `<p><a href="tel:${esc(b.phone.replace(/\s/g, ''))}" dir="ltr" data-ev="phone_click">${esc(b.phone)}</a></p>`) : ''}
+      ${b.email ? row('mail', P.email, `<p><a href="mailto:${esc(b.email)}">${esc(b.email)}</a></p>`) : ''}
+      ${b.hours ? row('clock', P.hours, `<p>${b.hours.map((x) => `<span dir="ltr">${esc(x)}</span>`).join('<br>')}</p>`) : ''}
     </ul>
   </div>
   <div>
@@ -895,13 +901,13 @@ function contactPage(lang) {
   const body = `${ph.html}
 <section class="sec"><div class="wrap">
   <div class="cbranches">${BRANCHES.map((b) => `<article class="cbranch">
-    <h2 class="h3">${FLAG[b.countryCode] ?? ''} ${esc(bCountry(b, lang))}</h2>
+    <h2 class="h3">${ccTag(b.countryCode)} ${esc(bCountry(b, lang))}</h2>
     <ul class="ftr__contact cbranch__list">
       <li>${icon('pin')}<div>${addressBlock(lang, b)}</div></li>
       <li>${icon('wa')}${b.whatsapp ? `<a href="${waHref(lang, `Contact ${bCountry(b, lang)}`, b)}" target="_blank" rel="noopener" dir="ltr" data-ev="whatsapp_click">+${esc(b.whatsapp)}</a>` : todo('WhatsApp', `branches/${b.slug}.whatsapp`)}</li>
-      <li>${icon('clock')}<span>${b.hours ? b.hours.map((x) => `<span dir="ltr">${esc(x)}</span>`).join(', ') : todo('opening hours', `branches/${b.slug}.hours`)}</span></li>
-      <li>${icon('phone')}${b.phone ? `<a href="tel:${esc(b.phone.replace(/\s/g, ''))}" dir="ltr" data-ev="phone_click">${esc(b.phone)}</a>` : todo('phone', `branches/${b.slug}.phone`)}</li>
-      <li>${icon('mail')}${b.email ? `<a href="mailto:${esc(b.email)}">${esc(b.email)}</a>` : todo('email', `branches/${b.slug}.email`)}</li>
+      ${b.phone ? `<li>${icon('phone')}<a href="tel:${esc(b.phone.replace(/\s/g, ''))}" dir="ltr" data-ev="phone_click">${esc(b.phone)}</a></li>` : ''}
+      ${b.email ? `<li>${icon('mail')}<a href="mailto:${esc(b.email)}">${esc(b.email)}</a></li>` : ''}
+      ${b.hours ? `<li>${icon('clock')}<span>${b.hours.map((x) => `<span dir="ltr">${esc(x)}</span>`).join(', ')}</span></li>` : ''}
     </ul>
     <div class="cta-row">${waBtn(lang, L.hero.cta2, `Contact ${bCountry(b, lang)}`, 'primary', 'whatsapp_click', b)}${linkMore(fmtT(B.explore, { country: bCountry(b, lang) }), href(lang, `${b.slug}/`))}</div>
   </article>`).join('')}</div>
@@ -928,7 +934,7 @@ function legalPage(lang, key) {
     content = BRANCHES.map((b) => {
       const e = CO.entities?.[b.slug] ?? {}; const k = (f) => `company.entities.${b.slug}.${f}`;
       const rows = [[Im.company, h(e.legalName, 'legal company name', k('legalName'))], [Im.address, h(e.registeredAddress, 'registered address', k('registeredAddress'))], [Im.representative, h(e.representative, 'representative', k('representative'))], [Im.registry, h(e.tradeRegistryNo, 'trade registry no.', k('tradeRegistryNo'))], [Im.tax, h(e.taxId, 'tax ID', k('taxId'))], [Im.contact, `${b.phone ? `<span dir="ltr">${esc(b.phone)}</span>` : todo('phone', `branches/${b.slug}.phone`)} · ${b.email || C.email ? esc(b.email || C.email) : todo('email', 'company.email')}`]];
-      return `<h2 class="h3">${FLAG[b.countryCode] ?? ''} ${esc(bCountry(b, lang))}</h2><dl class="dl">${rows.map(([a, v]) => `<dt>${esc(a)}</dt><dd>${v}</dd>`).join('')}</dl>`;
+      return `<h2 class="h3">${ccTag(b.countryCode)} ${esc(bCountry(b, lang))}</h2><dl class="dl">${rows.map(([a, v]) => `<dt>${esc(a)}</dt><dd>${v}</dd>`).join('')}</dl>`;
     }).join('');
   } else if (cfg.legalText?.[key]?.[lang]) {
     content = mdLite(cfg.legalText[key][lang]);

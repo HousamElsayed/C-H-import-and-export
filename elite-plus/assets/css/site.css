@@ -207,6 +207,8 @@ a:hover > .more .i, .more:hover .i { transform: translateX(4px); }
 .lang { position: relative; }
 .lang__btn { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 6px 10px; border: 1.5px solid var(--line); border-radius: 999px; background: #fff; cursor: pointer; font-weight: 700; font-size: .9rem; }
 .lang__btn .i:first-child { width: 18px; height: 18px; }
+/* Phones & tablets: show the selected language code instead of the globe icon. */
+@media (max-width: 1023px) { .hdr .lang__btn .i:first-child { display: none; } }
 .lang__menu { position: absolute; top: calc(100% + 8px); inset-inline-end: 0; min-width: 190px; background: #fff; border-radius: var(--radius-sm); box-shadow: var(--shadow-lg); padding: 6px; z-index: 5; }
 .lang__menu a { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 10px; text-decoration: none; min-height: 44px; }
 .lang__menu a:hover { background: var(--grey-bg); }
@@ -246,7 +248,6 @@ a:hover > .more .i, .more:hover .i { transform: translateX(4px); }
   :root { --hdr-h: 64px; }
   .logo__mark { width: 34px; height: 34px; }
   .logo__word { font-size: 28px; }
-  .lang__btn span { display: none; }
   .lang__btn .lang__chev { display: none; }
 }
 
@@ -712,6 +713,10 @@ a:hover > .more .i, .more:hover .i { transform: translateX(4px); }
 .clinics a:hover, .clinics a[aria-current] { background: var(--grey-bg); }
 .clinics__yours { margin-inline-start: auto; padding: 2px 8px; border-radius: 999px; background: #FFF1E4; color: var(--orange-text); font-size: .75rem; font-weight: 700; }
 .flag { font-size: 1.25em; line-height: 1; }
+/* Country marker: flag on desktop, short code (EGY / TR) on phones */
+.cc { display: inline-flex; align-items: center; }
+.cc__code { display: none; font-weight: 700; letter-spacing: .02em; }
+@media (max-width: 600px) { .cc__flag { display: none; } .cc__code { display: inline; } }
 @media (max-width: 1023px) { .clinics { position: static; box-shadow: none; padding: 0 0 12px; background: transparent; } }
 .sec--clinics { padding-top: clamp(8px, 2vw, 24px); }
 .bchoose { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; }
@@ -818,9 +823,9 @@ a:hover > .more .i, .more:hover .i { transform: translateX(4px); }
   .nav__langs a[aria-current] { border-color: var(--navy); background: var(--navy); color: #fff; }
   .nav__langs a[aria-current] .lang__code { background: #fff; color: var(--navy); }
   .hdr__actions { gap: 6px; }
-  /* Compact language control in the header: globe only, no code or chevron. */
-  .hdr .lang__btn { padding: 6px; min-width: 44px; justify-content: center; }
-  .hdr .lang__btn span, .hdr .lang__btn .lang__chev { display: none; }
+  /* Compact language control in the header: show the selected language code, no chevron. */
+  .hdr .lang__btn { padding: 6px 10px; min-width: 44px; justify-content: center; }
+  .hdr .lang__btn .lang__chev { display: none; }
 }
 
 
