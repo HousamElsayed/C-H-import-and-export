@@ -572,7 +572,10 @@ a:hover > .more .i, .more:hover .i { transform: translateX(4px); }
 .fab .i { width: 32px; height: 32px; }
 .mbar { display: none; }
 @media (max-width: 767px) {
-  .fabs { display: none; }
+  /* Phone: WhatsApp lives in the bottom bar, so the floating stack keeps only the
+     social icons and sits just above the bar. */
+  .fabs { bottom: calc(76px + env(safe-area-inset-bottom)); }
+  .fabs .fab--wa { display: none; }
   .mbar { position: fixed; inset-inline: 0; bottom: 0; z-index: 40; display: grid; grid-template-columns: 1.25fr 1fr; gap: 8px; padding: 10px 12px calc(10px + env(safe-area-inset-bottom)); background: rgba(254, 252, 252, .96); backdrop-filter: blur(8px); box-shadow: 0 -6px 20px rgba(7, 50, 81, .1); }
   .mbar .btn { min-height: 50px; padding-inline: .8em; font-size: 1rem; }
   /* Room for the sticky bar, inside the navy footer so the page never ends on a blank strip. */
@@ -812,7 +815,6 @@ a:hover > .more .i, .more:hover .i { transform: translateX(4px); }
 .fab--telegram, .sbtn--telegram { background: #229ED9; }
 .fab--instagram, .fab--telegram { width: 52px; height: 52px; }
 .fab--instagram .i, .fab--telegram .i { width: 26px; height: 26px; }
-@media (max-width: 1023px) { .fab--instagram, .fab--telegram { display: none; } }
 /* Header icons on phones/tablets: a small 34px circle inside a full 44px tap area. */
 .sbtn { display: grid; place-items: center; width: 44px; height: 44px; padding: 5px; background-clip: content-box !important; border-radius: 50%; color: #fff; text-decoration: none; flex: none; transition: transform .2s; }
 .sbtn:hover { transform: scale(1.06); color: #fff; }
@@ -885,7 +887,7 @@ a:hover > .more .i, .more:hover .i { transform: translateX(4px); }
 @media (max-width: 359px) { .mbar .btn { font-size: .92rem; padding-inline: .5em; } }
 
 /* ---------- phones & tablets: tighter rhythm, no duplicate WhatsApp ---------- */
-@media (max-width: 1023px) { .fabs { display: none; } } /* WhatsApp is in the header (tablet) and bottom bar (phone) */
+/* Floating social/WhatsApp stack now shows on every size (header stays clean for the burger). */
 @media (max-width: 600px) {
   .sec { padding-block: 44px; }
   .shead { margin-bottom: 22px; }
