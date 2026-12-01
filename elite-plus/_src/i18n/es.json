@@ -9,12 +9,12 @@
   "meta": {
     "siteName": "Elite+ Clínicas de Bienestar",
     "homeTitle": "Elite+ Clínicas de Bienestar | Atención personalizada en {city}",
-    "homeDesc": "Planes de tratamiento personalizados, atención médica especializada y paquetes todo incluido para pacientes internacionales en {city}, Turquía. Solicite su evaluación online gratuita.",
+    "homeDesc": "Planes de tratamiento personalizados, atención médica especializada y paquetes todo incluido para pacientes internacionales en {city}, Turquía. Solicite su consulta online gratuita.",
     "serviceTitle": "{service} en {city} | Elite+ Wellness Clinics",
     "serviceDesc": "{service} en Elite+ ({city}): para quién está indicado, el procedimiento paso a paso, resultados y preguntas frecuentes.",
     "pages": {
       "services": [
-        "Tratamientos y servicios – Elite+ Clínicas de Bienestar",
+        "Servicios – Elite+ Clínicas de Bienestar",
         "Todos los tratamientos de las clínicas Elite+ en {city}, con paquetes todo incluido para pacientes internacionales."
       ],
       "results": [
@@ -31,10 +31,10 @@
       ],
       "journey": [
         "Su proceso de tratamiento paso a paso – Elite+",
-        "Desde la evaluación online gratuita hasta el seguimiento a distancia: cómo funciona el tratamiento para pacientes internacionales."
+        "Desde la consulta online gratuita hasta el seguimiento a distancia: cómo funciona el tratamiento para pacientes internacionales."
       ],
       "assessment": [
-        "Evaluación online gratuita – Elite+ Clínicas de Bienestar",
+        "Consulta online gratuita – Elite+ Clínicas de Bienestar",
         "Responda unas preguntas y reciba un plan de tratamiento personalizado con presupuesto. Gratis y sin compromiso."
       ],
       "blog": [
@@ -81,7 +81,7 @@
   },
   "nav": {
     "home": "Inicio",
-    "services": "Tratamientos",
+    "services": "Servicios",
     "results": "Resultados",
     "doctors": "Médicos",
     "about": "Nosotros y seguridad",
@@ -93,12 +93,12 @@
     "cta": "Consulta gratuita",
     "menu": "Menú",
     "close": "Cerrar",
-    "allServices": "Todos los tratamientos",
+    "allServices": "Todos los servicios",
     "learnMore": "Más información",
     "viewAll": "Ver todos los resultados",
     "language": "Idioma",
     "skip": "Saltar al contenido",
-    "assessment": "Evaluación gratuita",
+    "assessment": "Consulta gratuita",
     "whatsapp": "WhatsApp",
     "breadcrumbHome": "Inicio",
     "clinics": "Clínicas",
@@ -109,7 +109,7 @@
     "h1a": "Bienvenidos a Elite+",
     "h1b": "Donde comienza su bienestar",
     "sub": "Planes de tratamiento personalizados, atención médica especializada y acompañamiento en cada paso de su proceso.",
-    "cta1": "Solicite su evaluación gratuita",
+    "cta1": "Solicite su consulta gratuita",
     "cta2": "Escríbanos por WhatsApp",
     "micro": "Gratis · Sin compromiso · Respuesta en {hours} horas",
     "alt": "Mujer con los brazos en alto bajo la suave luz de la mañana"
@@ -163,13 +163,13 @@
           "d": "Contacto regular por WhatsApp y llamadas programadas cuando ya esté en casa."
         }
       ],
-      "cta": "Inicie su evaluación gratuita"
+      "cta": "Comience su consulta gratuita"
     },
     "services": {
-      "label": "Tratamientos",
+      "label": "Servicios",
       "h2a": "Nuestros",
-      "h2b": "tratamientos capilares",
-      "cta": "¿No sabe qué tratamiento elegir? Consúltenos"
+      "h2b": "servicios capilares",
+      "cta": "Para conocer el tratamiento adecuado, contáctenos"
     },
     "included": {
       "label": "Todo incluido",
@@ -265,7 +265,7 @@
   },
   "journeySteps": [
     {
-      "t": "Evaluación online gratuita",
+      "t": "Consulta online gratuita",
       "d": "Responda unas preguntas y, si lo desea, comparta fotos. Se tarda unos 3 minutos."
     },
     {
@@ -343,7 +343,7 @@
     "faq": "Preguntas frecuentes",
     "included": "Incluido en su paquete",
     "ctaTitle": "¿Es este tratamiento adecuado para usted?",
-    "ctaSub": "Reciba una evaluación gratuita de nuestro equipo médico.",
+    "ctaSub": "Obtenga una consulta gratuita de nuestro equipo médico.",
     "other": "Otros tratamientos"
   },
   "pages": {
@@ -397,7 +397,7 @@
       ]
     },
     "assessment": {
-      "h1a": "Evaluación",
+      "h1a": "Consulta",
       "h1b": "online gratuita"
     },
     "blog": {
@@ -517,7 +517,7 @@
   },
   "footer": {
     "desc": "Planes de tratamiento personalizados, atención médica especializada y acompañamiento para pacientes internacionales.",
-    "services": "Tratamientos",
+    "services": "Servicios",
     "patients": "Información al paciente",
     "contact": "Contacto",
     "legal": "Legal",
@@ -535,7 +535,7 @@
     "customise": "Personalizar",
     "save": "Guardar preferencias",
     "necessary": "Necesarias",
-    "necessaryD": "Imprescindibles para el sitio y el formulario de evaluación. Siempre activas.",
+    "necessaryD": "Necesarias para que el sitio y el formulario de consulta funcionen. Siempre activas.",
     "analytics": "Análisis",
     "analyticsD": "Nos ayudan a entender cómo se usa el sitio (Google Analytics, Microsoft Clarity).",
     "marketing": "Marketing",
@@ -560,13 +560,13 @@
     "star": "Estrella de Elite+"
   },
   "assess": {
-    "title": "Evaluación online gratuita",
+    "title": "Consulta online gratuita",
     "intro": "Unos 3 minutos · Gratis · Sin compromiso",
     "step": "Paso {n} de {total}",
     "back": "Atrás",
     "next": "Continuar",
     "skip": "Omitir",
-    "submit": "Enviar mi evaluación",
+    "submit": "Enviar mi solicitud",
     "sending": "Enviando…",
     "required": "Elija una opción para continuar.",
     "resume": "Bienvenido de nuevo. Hemos guardado sus respuestas para que pueda continuar donde lo dejó.",
@@ -626,9 +626,9 @@
     "consentLink": "política de privacidad",
     "consentKvkk": "aviso KVKK",
     "errConsent": "Necesitamos su consentimiento para que nuestro equipo médico pueda revisar sus datos.",
-    "errSend": "Lo sentimos, no hemos podido enviar su evaluación. Inténtelo de nuevo o escríbanos por WhatsApp.",
+    "errSend": "Lo sentimos, no pudimos enviar su solicitud. Vuelva a intentarlo o escríbanos por WhatsApp.",
     "thanksH1a": "Gracias,",
-    "thanksH1b": "hemos recibido su evaluación",
+    "thanksH1b": "hemos recibido su solicitud",
     "thanks": "Un coordinador de pacientes se pondrá en contacto con usted por WhatsApp en un plazo de {hours} horas.",
     "thanksWa": "Escríbanos ahora por WhatsApp",
     "previewNote": "Modo de vista previa: no hay ningún destino configurado, así que no se ha enviado nada. Los datos se han registrado en la consola del navegador.",

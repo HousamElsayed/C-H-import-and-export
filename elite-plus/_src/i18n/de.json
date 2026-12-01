@@ -9,12 +9,12 @@
   "meta": {
     "siteName": "Elite+ Wellness-Kliniken",
     "homeTitle": "Elite+ Wellness-Kliniken | Individuelle Behandlung in {city}",
-    "homeDesc": "Individuelle Behandlungspläne, fachärztliche Betreuung und All-inclusive-Pakete für internationale Patienten in {city}, Türkei. Jetzt kostenlose Online-Analyse anfragen.",
+    "homeDesc": "Individuelle Behandlungspläne, fachärztliche Betreuung und All-inclusive-Pakete für internationale Patienten in {city}, Türkei. Jetzt kostenlose Online-Beratung anfragen.",
     "serviceTitle": "{service} in {city} | Elite+ Wellness Clinics",
     "serviceDesc": "{service} bei Elite+ in {city}: für wen geeignet, Ablauf Schritt für Schritt, Ergebnisse und häufige Fragen.",
     "pages": {
       "services": [
-        "Behandlungen & Leistungen – Elite+ Wellness-Kliniken",
+        "Leistungen – Elite+ Wellness-Kliniken",
         "Alle Behandlungen der Elite+ Kliniken in {city}, mit All-inclusive-Paketen für internationale Patienten."
       ],
       "results": [
@@ -31,10 +31,10 @@
       ],
       "journey": [
         "Ihr Behandlungsweg Schritt für Schritt – Elite+",
-        "Von der kostenlosen Online-Analyse bis zur Nachsorge aus der Ferne: So läuft die Behandlung für internationale Patienten ab."
+        "Von der kostenlosen Online-Beratung bis zur Nachsorge aus der Ferne: So läuft die Behandlung für internationale Patienten ab."
       ],
       "assessment": [
-        "Kostenlose Online-Analyse – Elite+ Wellness-Kliniken",
+        "Kostenlose Online-Beratung – Elite+ Wellness-Kliniken",
         "Beantworten Sie einige Fragen und erhalten Sie einen individuellen Behandlungsplan mit Kostenvoranschlag. Kostenlos und unverbindlich."
       ],
       "blog": [
@@ -81,7 +81,7 @@
   },
   "nav": {
     "home": "Startseite",
-    "services": "Behandlungen",
+    "services": "Leistungen",
     "results": "Ergebnisse",
     "doctors": "Ärzte",
     "about": "Über uns & Sicherheit",
@@ -93,12 +93,12 @@
     "cta": "Kostenlose Beratung",
     "menu": "Menü",
     "close": "Schließen",
-    "allServices": "Alle Behandlungen",
+    "allServices": "Alle Leistungen",
     "learnMore": "Mehr erfahren",
     "viewAll": "Alle Ergebnisse ansehen",
     "language": "Sprache",
     "skip": "Zum Inhalt springen",
-    "assessment": "Kostenlose Analyse",
+    "assessment": "Kostenlose Beratung",
     "whatsapp": "WhatsApp",
     "breadcrumbHome": "Startseite",
     "clinics": "Kliniken",
@@ -109,7 +109,7 @@
     "h1a": "Willkommen bei Elite+",
     "h1b": "Wo Ihr Wohlbefinden beginnt",
     "sub": "Individuelle Behandlungspläne, fachärztliche Betreuung und persönliche Begleitung bei jedem Schritt Ihres Weges.",
-    "cta1": "Kostenlose Analyse anfragen",
+    "cta1": "Kostenlose Beratung anfragen",
     "cta2": "Per WhatsApp schreiben",
     "micro": "Kostenlos · Unverbindlich · Antwort innerhalb von {hours} Stunden",
     "alt": "Frau mit erhobenen Armen im sanften Morgenlicht"
@@ -163,13 +163,13 @@
           "d": "Regelmäßiger Kontakt per WhatsApp und vereinbarte Gespräche, wenn Sie wieder zu Hause sind."
         }
       ],
-      "cta": "Kostenlose Analyse starten"
+      "cta": "Kostenlose Beratung starten"
     },
     "services": {
-      "label": "Behandlungen",
+      "label": "Leistungen",
       "h2a": "Unsere",
-      "h2b": "Haarbehandlungen",
-      "cta": "Unsicher, welche Behandlung passt? Fragen Sie uns"
+      "h2b": "Haar-Services",
+      "cta": "Für die passende Behandlung kontaktieren Sie uns"
     },
     "included": {
       "label": "All-inclusive",
@@ -265,7 +265,7 @@
   },
   "journeySteps": [
     {
-      "t": "Kostenlose Online-Analyse",
+      "t": "Kostenlose Online-Beratung",
       "d": "Beantworten Sie einige Fragen und teilen Sie auf Wunsch Fotos. Das dauert etwa 3 Minuten."
     },
     {
@@ -343,7 +343,7 @@
     "faq": "Häufige Fragen",
     "included": "In Ihrem Paket enthalten",
     "ctaTitle": "Ist diese Behandlung das Richtige für Sie?",
-    "ctaSub": "Erhalten Sie eine kostenlose Analyse durch unser medizinisches Team.",
+    "ctaSub": "Kostenlose Beratung durch unser medizinisches Team.",
     "other": "Weitere Behandlungen"
   },
   "pages": {
@@ -398,7 +398,7 @@
     },
     "assessment": {
       "h1a": "Kostenlose",
-      "h1b": "Online-Analyse"
+      "h1b": "Online-Beratung"
     },
     "blog": {
       "h1a": "Patienten-",
@@ -517,7 +517,7 @@
   },
   "footer": {
     "desc": "Individuelle Behandlungspläne, fachärztliche Betreuung und persönliche Begleitung für internationale Patienten.",
-    "services": "Behandlungen",
+    "services": "Leistungen",
     "patients": "Patienteninformationen",
     "contact": "Kontakt",
     "legal": "Rechtliches",
@@ -535,7 +535,7 @@
     "customise": "Anpassen",
     "save": "Auswahl speichern",
     "necessary": "Notwendig",
-    "necessaryD": "Erforderlich für die Website und das Analyseformular. Immer aktiv.",
+    "necessaryD": "Erforderlich, damit die Website und das Beratungsformular funktionieren. Immer aktiv.",
     "analytics": "Analyse",
     "analyticsD": "Hilft uns zu verstehen, wie die Website genutzt wird (Google Analytics, Microsoft Clarity).",
     "marketing": "Marketing",
@@ -560,13 +560,13 @@
     "star": "Elite+ Sternsymbol"
   },
   "assess": {
-    "title": "Kostenlose Online-Analyse",
+    "title": "Kostenlose Online-Beratung",
     "intro": "Etwa 3 Minuten · Kostenlos · Unverbindlich",
     "step": "Schritt {n} von {total}",
     "back": "Zurück",
     "next": "Weiter",
     "skip": "Überspringen",
-    "submit": "Analyse absenden",
+    "submit": "Anfrage senden",
     "sending": "Wird gesendet …",
     "required": "Bitte wählen Sie eine Option, um fortzufahren.",
     "resume": "Willkommen zurück. Wir haben Ihre Antworten gespeichert, damit Sie dort weitermachen können, wo Sie aufgehört haben.",
@@ -626,9 +626,9 @@
     "consentLink": "Datenschutzerklärung",
     "consentKvkk": "KVKK-Information",
     "errConsent": "Ihre Einwilligung ist erforderlich, damit unser medizinisches Team Ihre Angaben prüfen kann.",
-    "errSend": "Leider konnte Ihre Analyse nicht gesendet werden. Bitte versuchen Sie es erneut oder schreiben Sie uns per WhatsApp.",
+    "errSend": "Entschuldigung, Ihre Anfrage konnte nicht gesendet werden. Bitte versuchen Sie es erneut oder schreiben Sie uns auf WhatsApp.",
     "thanksH1a": "Vielen Dank,",
-    "thanksH1b": "wir haben Ihre Analyse erhalten",
+    "thanksH1b": "wir haben Ihre Anfrage erhalten",
     "thanks": "Eine Patientenkoordinatorin bzw. ein Patientenkoordinator meldet sich innerhalb von {hours} Stunden per WhatsApp bei Ihnen.",
     "thanksWa": "Jetzt per WhatsApp schreiben",
     "previewNote": "Vorschaumodus: Es ist kein Empfangsendpunkt konfiguriert, daher wurde nichts gesendet. Die Daten wurden in der Browserkonsole protokolliert.",

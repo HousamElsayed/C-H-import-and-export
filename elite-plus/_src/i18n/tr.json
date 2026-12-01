@@ -9,12 +9,12 @@
   "meta": {
     "siteName": "Elite+ Sağlıklı Yaşam Klinikleri",
     "homeTitle": "Elite+ Sağlıklı Yaşam Klinikleri | {city} – Size Özel Bakım",
-    "homeDesc": "Uluslararası hastalar için size özel tedavi planları, uzman tıbbi bakım ve her şey dahil paketler ({city}, Türkiye). Ücretsiz online değerlendirmenizi alın.",
+    "homeDesc": "Uluslararası hastalar için size özel tedavi planları, uzman tıbbi bakım ve her şey dahil paketler ({city}, Türkiye). Ücretsiz online danışmanlığınızı alın.",
     "serviceTitle": "{service} – {city} | Elite+ Wellness Clinics",
     "serviceDesc": "Elite+ Kliniklerinde {service} ({city}): kimler için uygun, adım adım işlem, sonuçlar ve sık sorulan sorular.",
     "pages": {
       "services": [
-        "Tedaviler ve Hizmetler – Elite+ Klinikleri",
+        "Hizmetler – Elite+ Klinikleri",
         "Elite+ Kliniklerinde ({city}) sunulan tüm tedaviler ve uluslararası hastalar için her şey dahil paketler."
       ],
       "results": [
@@ -31,10 +31,10 @@
       ],
       "journey": [
         "Hasta Yolculuğu: Adım Adım Tedaviniz – Elite+",
-        "Ücretsiz online değerlendirmeden uzaktan takibe: uluslararası hastalar için tedavi süreci."
+        "Ücretsiz online danışmanlıktan uzaktan takibe: uluslararası hastalar için tedavi süreci."
       ],
       "assessment": [
-        "Ücretsiz Online Değerlendirme – Elite+ Klinikleri",
+        "Ücretsiz Online Danışmanlık – Elite+ Klinikleri",
         "Birkaç soruyu yanıtlayın, size özel tedavi planı ve fiyat teklifi alın. Ücretsiz ve taahhütsüz."
       ],
       "blog": [
@@ -81,7 +81,7 @@
   },
   "nav": {
     "home": "Ana Sayfa",
-    "services": "Tedaviler",
+    "services": "Hizmetler",
     "results": "Sonuçlar",
     "doctors": "Doktorlar",
     "about": "Hakkımızda ve Güvenlik",
@@ -93,12 +93,12 @@
     "cta": "Ücretsiz Danışmanlık",
     "menu": "Menü",
     "close": "Kapat",
-    "allServices": "Tüm tedaviler",
+    "allServices": "Tüm hizmetler",
     "learnMore": "Daha fazla bilgi",
     "viewAll": "Tüm sonuçları gör",
     "language": "Dil",
     "skip": "İçeriğe geç",
-    "assessment": "Ücretsiz Değerlendirme",
+    "assessment": "Ücretsiz Danışmanlık",
     "whatsapp": "WhatsApp",
     "breadcrumbHome": "Ana Sayfa",
     "clinics": "Kliniklerimiz",
@@ -109,7 +109,7 @@
     "h1a": "Elite+'ya Hoş Geldiniz",
     "h1b": "Sağlıklı Yaşam Burada Başlar",
     "sub": "Size özel tedavi planları, uzman tıbbi bakım ve yolculuğunuzun her adımında kesintisiz destek.",
-    "cta1": "Ücretsiz Değerlendirme Alın",
+    "cta1": "Ücretsiz Danışmanlık Alın",
     "cta2": "WhatsApp'tan Yazın",
     "micro": "Ücretsiz · Taahhüt yok · {hours} saat içinde yanıt",
     "alt": "Sabahın yumuşak ışığında kollarını kaldıran kadın"
@@ -163,13 +163,13 @@
           "d": "Evinize döndükten sonra WhatsApp üzerinden düzenli takip ve planlı görüşmeler."
         }
       ],
-      "cta": "Ücretsiz değerlendirmenizi başlatın"
+      "cta": "Ücretsiz danışmanlığınızı başlatın"
     },
     "services": {
-      "label": "Tedaviler",
+      "label": "Hizmetler",
       "h2a": "Saç",
-      "h2b": "tedavilerimiz",
-      "cta": "Hangi tedavi size uygun? Bize sorun"
+      "h2b": "hizmetlerimiz",
+      "cta": "Uygun tedaviyi öğrenmek için bize ulaşın"
     },
     "included": {
       "label": "Her şey dahil",
@@ -265,7 +265,7 @@
   },
   "journeySteps": [
     {
-      "t": "Ücretsiz online değerlendirme",
+      "t": "Ücretsiz online danışmanlık",
       "d": "Birkaç soruyu yanıtlayın, dilerseniz fotoğraf paylaşın. Yaklaşık 3 dakika sürer."
     },
     {
@@ -343,7 +343,7 @@
     "faq": "Sık sorulan sorular",
     "included": "Paketinize dahil olanlar",
     "ctaTitle": "Bu tedavi size uygun mu?",
-    "ctaSub": "Tıbbi ekibimizden ücretsiz değerlendirme alın.",
+    "ctaSub": "Tıbbi ekibimizden ücretsiz danışmanlık alın.",
     "other": "Diğer tedaviler"
   },
   "pages": {
@@ -398,7 +398,7 @@
     },
     "assessment": {
       "h1a": "Ücretsiz online",
-      "h1b": "değerlendirme"
+      "h1b": "danışmanlık"
     },
     "blog": {
       "h1a": "Hasta",
@@ -517,7 +517,7 @@
   },
   "footer": {
     "desc": "Uluslararası hastalar için size özel tedavi planları, uzman tıbbi bakım ve kesintisiz destek.",
-    "services": "Tedaviler",
+    "services": "Hizmetler",
     "patients": "Hasta bilgileri",
     "contact": "İletişim",
     "legal": "Yasal",
@@ -535,7 +535,7 @@
     "customise": "Özelleştir",
     "save": "Tercihleri kaydet",
     "necessary": "Zorunlu",
-    "necessaryD": "Sitenin ve değerlendirme formunun çalışması için gereklidir. Her zaman açık.",
+    "necessaryD": "Sitenin ve danışma formunun çalışması için gereklidir. Her zaman açık.",
     "analytics": "Analitik",
     "analyticsD": "Sitenin nasıl kullanıldığını anlamamıza yardımcı olur (Google Analytics, Microsoft Clarity).",
     "marketing": "Pazarlama",
@@ -560,13 +560,13 @@
     "star": "Elite+ yıldız logosu"
   },
   "assess": {
-    "title": "Ücretsiz online değerlendirme",
+    "title": "Ücretsiz online danışmanlık",
     "intro": "Yaklaşık 3 dakika · Ücretsiz · Taahhüt yok",
     "step": "Adım {n} / {total}",
     "back": "Geri",
     "next": "Devam",
     "skip": "Atla",
-    "submit": "Değerlendirmemi gönder",
+    "submit": "Talebimi gönder",
     "sending": "Gönderiliyor…",
     "required": "Devam etmek için lütfen bir seçenek belirleyin.",
     "resume": "Tekrar hoş geldiniz. Yanıtlarınızı kaydettik, kaldığınız yerden devam edebilirsiniz.",
@@ -626,9 +626,9 @@
     "consentLink": "gizlilik politikası",
     "consentKvkk": "KVKK aydınlatma metni",
     "errConsent": "Tıbbi ekibimizin verilerinizi inceleyebilmesi için onayınız gereklidir.",
-    "errSend": "Üzgünüz, değerlendirmeniz gönderilemedi. Lütfen tekrar deneyin veya bize WhatsApp'tan yazın.",
+    "errSend": "Üzgünüz, talebinizi gönderemedik. Lütfen tekrar deneyin veya WhatsApp'tan bize yazın.",
     "thanksH1a": "Teşekkürler,",
-    "thanksH1b": "değerlendirmenizi aldık",
+    "thanksH1b": "talebinizi aldık",
     "thanks": "Bir hasta koordinatörü {hours} saat içinde sizinle WhatsApp üzerinden iletişime geçecek.",
     "thanksWa": "Şimdi WhatsApp'tan yazın",
     "previewNote": "Önizleme modu: Başvuru adresi tanımlanmadığı için hiçbir şey gönderilmedi. Veriler tarayıcı konsoluna yazıldı.",

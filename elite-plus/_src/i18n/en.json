@@ -9,12 +9,12 @@
   "meta": {
     "siteName": "Elite+ Wellness Clinics",
     "homeTitle": "Elite+ Wellness Clinics | Personalised Care in {city}",
-    "homeDesc": "Personalised treatment plans, expert medical care and all-inclusive packages for international patients in {city}, Türkiye. Get your free online assessment.",
+    "homeDesc": "Personalised treatment plans, expert medical care and all-inclusive packages for international patients in {city}, Türkiye. Get your free online consultation.",
     "serviceTitle": "{service} in {city} | Elite+ Wellness Clinics",
     "serviceDesc": "{service} at Elite+ Wellness Clinics in {city}: who it is for, the procedure step by step, results and FAQ.",
     "pages": {
       "services": [
-        "Treatments & Services – Elite+ Wellness Clinics",
+        "Services – Elite+ Wellness Clinics",
         "All treatments offered at Elite+ Wellness Clinics in {city}, with all-inclusive packages for international patients."
       ],
       "results": [
@@ -31,10 +31,10 @@
       ],
       "journey": [
         "Patient Journey: Your Treatment Step by Step – Elite+",
-        "From free online assessment to remote follow-up: how treatment works for international patients."
+        "From free online consultation to remote follow-up: how treatment works for international patients."
       ],
       "assessment": [
-        "Free Online Assessment – Elite+ Wellness Clinics",
+        "Free Online Consultation – Elite+ Wellness Clinics",
         "Answer a few questions and receive a personalised treatment plan and quote. Free and without commitment."
       ],
       "blog": [
@@ -81,7 +81,7 @@
   },
   "nav": {
     "home": "Home",
-    "services": "Treatments",
+    "services": "Services",
     "results": "Results",
     "doctors": "Doctors",
     "about": "About & Safety",
@@ -93,12 +93,12 @@
     "cta": "Free Consultation",
     "menu": "Menu",
     "close": "Close",
-    "allServices": "All treatments",
+    "allServices": "All services",
     "learnMore": "Learn more",
     "viewAll": "View all results",
     "language": "Language",
     "skip": "Skip to content",
-    "assessment": "Free Assessment",
+    "assessment": "Free Consultation",
     "whatsapp": "WhatsApp",
     "breadcrumbHome": "Home",
     "clinics": "Clinics",
@@ -109,7 +109,7 @@
     "h1a": "Welcome to Elite+",
     "h1b": "Where Your Wellness Begins",
     "sub": "Personalised treatment plans, expert medical care, and dedicated support at every step of your journey.",
-    "cta1": "Get Your Free Assessment",
+    "cta1": "Get Your Free Consultation",
     "cta2": "Chat on WhatsApp",
     "micro": "Free · No commitment · Reply within {hours} hours",
     "alt": "Woman with raised arms in soft morning light"
@@ -163,13 +163,13 @@
           "d": "Regular check-ins by WhatsApp and scheduled calls once you are home."
         }
       ],
-      "cta": "Start your free assessment"
+      "cta": "Start your free consultation"
     },
     "services": {
-      "label": "Treatments",
+      "label": "Services",
       "h2a": "Our",
-      "h2b": "hair treatments",
-      "cta": "Not sure which treatment? Ask us"
+      "h2b": "hair services",
+      "cta": "To find the right treatment, contact us"
     },
     "included": {
       "label": "All-inclusive",
@@ -265,7 +265,7 @@
   },
   "journeySteps": [
     {
-      "t": "Free online assessment",
+      "t": "Free online consultation",
       "d": "Answer a few questions and, if you wish, share photos. It takes about 3 minutes."
     },
     {
@@ -343,7 +343,7 @@
     "faq": "Frequently asked questions",
     "included": "Included in your package",
     "ctaTitle": "Is this treatment right for you?",
-    "ctaSub": "Get a free assessment from our medical team.",
+    "ctaSub": "Get a free consultation from our medical team.",
     "other": "Other treatments"
   },
   "pages": {
@@ -398,7 +398,7 @@
     },
     "assessment": {
       "h1a": "Free online",
-      "h1b": "assessment"
+      "h1b": "consultation"
     },
     "blog": {
       "h1a": "Patient",
@@ -517,7 +517,7 @@
   },
   "footer": {
     "desc": "Personalised treatment plans, expert medical care and dedicated support for international patients.",
-    "services": "Treatments",
+    "services": "Services",
     "patients": "Patient information",
     "contact": "Contact",
     "legal": "Legal",
@@ -535,7 +535,7 @@
     "customise": "Customise",
     "save": "Save choices",
     "necessary": "Necessary",
-    "necessaryD": "Required for the site and the assessment form to work. Always on.",
+    "necessaryD": "Required for the site and the consultation form to work. Always on.",
     "analytics": "Analytics",
     "analyticsD": "Helps us understand how the site is used (Google Analytics, Microsoft Clarity).",
     "marketing": "Marketing",
@@ -560,13 +560,13 @@
     "star": "Elite+ star mark"
   },
   "assess": {
-    "title": "Free online assessment",
+    "title": "Free online consultation",
     "intro": "About 3 minutes · Free · No commitment",
     "step": "Step {n} of {total}",
     "back": "Back",
     "next": "Continue",
     "skip": "Skip",
-    "submit": "Send my assessment",
+    "submit": "Send my request",
     "sending": "Sending…",
     "required": "Please choose an option to continue.",
     "resume": "Welcome back. We saved your answers so you can continue where you left off.",
@@ -626,9 +626,9 @@
     "consentLink": "privacy policy",
     "consentKvkk": "KVKK notice",
     "errConsent": "Your consent is required so our medical team can review your data.",
-    "errSend": "Sorry, we could not send your assessment. Please try again or message us on WhatsApp.",
+    "errSend": "Sorry, we could not send your request. Please try again or message us on WhatsApp.",
     "thanksH1a": "Thank you,",
-    "thanksH1b": "we received your assessment",
+    "thanksH1b": "we received your request",
     "thanks": "A patient coordinator will contact you on WhatsApp within {hours} hours.",
     "thanksWa": "Message us now on WhatsApp",
     "previewNote": "Preview mode: no lead endpoint is configured, so nothing was sent. The payload was logged to the browser console.",
