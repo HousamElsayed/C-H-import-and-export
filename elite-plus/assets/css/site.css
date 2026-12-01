@@ -224,6 +224,9 @@ a:hover > .more .i, .more:hover .i { transform: translateX(4px); }
 @media (max-width: 1023px) {
   .burger { display: grid; }
   .hdr__cta { display: none; }
+  /* Social/WhatsApp pills are reached from the floating button (tablet), the bottom bar (phone)
+     and the footer — keep them out of the header so the burger always has room. */
+  .hdr .sbtn { display: none; }
   /* Full-height side drawer, anchored to the end side (right in LTR, left in RTL) and sliding in from off-screen. */
   .nav { position: fixed; inset-block: var(--hdr-h) 0; inset-inline-end: 0; inset-inline-start: auto; width: min(400px, 88vw); background: var(--navy); color: #fff; padding: 24px var(--gutter) 120px; overflow-y: auto; overscroll-behavior: contain; visibility: hidden; transform: translateX(100%); transition: transform .34s var(--ease), visibility .34s; margin: 0; z-index: 48; border-inline-start: 1px solid rgba(255, 255, 255, .12); }
   .nav .mega__link, .nav .clinics a, .nav .mega__h { color: #fff; }
