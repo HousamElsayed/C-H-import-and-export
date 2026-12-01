@@ -292,7 +292,7 @@
   "faq": [
     {
       "q": "Was kostet die Behandlung?",
-      "a": "Ihr Preis hängt von Ihrer medizinischen Analyse ab. Nachdem unser Ärzteteam Ihren Fall geprüft hat, teilt Ihr Koordinator ihn Ihnen mit und bestätigt ihn vor der Reise in einem schriftlichen Kostenvoranschlag. Es gibt keine versteckten Kosten."
+      "a": "Ihr Preis hängt von Ihrer ärztlichen Beratung ab. Nachdem unser Ärzteteam Ihren Fall geprüft hat, teilt Ihr Koordinator ihn Ihnen mit und bestätigt ihn vor der Reise in einem schriftlichen Kostenvoranschlag. Es gibt keine versteckten Kosten."
     },
     {
       "q": "Was ist im Paket enthalten?",
@@ -316,7 +316,7 @@
     },
     {
       "q": "Ist eine Behandlung im Ausland sicher?",
-      "a": "Ja, wenn Sie eine zugelassene Klinik wählen. Ihr Eingriff wird nach einer vollständigen medizinischen Untersuchung von einem qualifizierten Ärzteteam in einer Einrichtung mit strengen Hygiene- und Sterilisationsprotokollen geplant und durchgeführt. Ihr Koordinator bleibt während Ihres Aufenthalts und nach Ihrer Rückkehr mit Ihnen in Kontakt."
+      "a": "Ja, wenn Sie eine zugelassene Klinik wählen. Ihr Eingriff wird nach einer vollständigen ärztlichen Beratung von einem qualifizierten Ärzteteam in einer Einrichtung mit strengen Hygiene- und Sterilisationsprotokollen geplant und durchgeführt. Ihr Koordinator bleibt während Ihres Aufenthalts und nach Ihrer Rückkehr mit Ihnen in Kontakt."
     },
     {
       "q": "Sprechen Sie meine Sprache?",
@@ -350,7 +350,7 @@
     "services": {
       "h1a": "Unsere",
       "h1b": "Haarbehandlungen",
-      "sub": "Jede Behandlung wird nach einer medizinischen Analyse individuell geplant."
+      "sub": "Jede Behandlung wird nach einer ärztlichen Beratung individuell geplant."
     },
     "results": {
       "h1a": "Vorher &",
@@ -382,7 +382,7 @@
       "from": "ab",
       "includedH": "Das ist in jedem Paket enthalten",
       "howH": "So entsteht Ihr Preis",
-      "how": "Ihr Endpreis hängt von Ihrer medizinischen Analyse ab, zum Beispiel vom Umfang der Behandlung und den von Ihrem Arzt empfohlenen Techniken. Sie erhalten einen schriftlichen, aufgeschlüsselten Kostenvoranschlag, bevor Sie etwas buchen."
+      "how": "Ihr Endpreis hängt von Ihrer ärztlichen Beratung ab, zum Beispiel vom Umfang der Behandlung und den von Ihrem Arzt empfohlenen Techniken. Sie erhalten einen schriftlichen, aufgeschlüsselten Kostenvoranschlag, bevor Sie etwas buchen."
     },
     "journey": {
       "h1a": "Ihr Weg,",

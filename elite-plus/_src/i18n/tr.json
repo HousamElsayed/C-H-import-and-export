@@ -292,7 +292,7 @@
   "faq": [
     {
       "q": "Tedavi ne kadar tutar?",
-      "a": "Fiyatınız tıbbi değerlendirmenize bağlıdır. Tıbbi ekibimiz durumunuzu inceledikten sonra koordinatörünüz fiyatı sizinle paylaşır ve seyahatten önce yazılı teklifte onaylar. Gizli maliyet yoktur."
+      "a": "Fiyatınız tıbbi danışmanıza bağlıdır. Tıbbi ekibimiz durumunuzu inceledikten sonra koordinatörünüz fiyatı sizinle paylaşır ve seyahatten önce yazılı teklifte onaylar. Gizli maliyet yoktur."
     },
     {
       "q": "Pakete neler dahil?",
@@ -316,7 +316,7 @@
     },
     {
       "q": "Yurt dışında tedavi olmak güvenli mi?",
-      "a": "Evet, ruhsatlı bir klinik seçtiğinizde. İşleminiz, tam bir tıbbi değerlendirmenin ardından, sıkı hijyen ve sterilizasyon protokollerine uyan bir tesiste yetkin bir tıbbi ekip tarafından planlanır ve uygulanır. Koordinatörünüz konaklamanız boyunca ve dönüşünüzden sonra sizinle iletişimde kalır."
+      "a": "Evet, ruhsatlı bir klinik seçtiğinizde. İşleminiz, tam bir tıbbi danışmanın ardından, sıkı hijyen ve sterilizasyon protokollerine uyan bir tesiste yetkin bir tıbbi ekip tarafından planlanır ve uygulanır. Koordinatörünüz konaklamanız boyunca ve dönüşünüzden sonra sizinle iletişimde kalır."
     },
     {
       "q": "Benim dilimi konuşuyor musunuz?",
@@ -350,7 +350,7 @@
     "services": {
       "h1a": "Saç",
       "h1b": "tedavilerimiz",
-      "sub": "Her tedavi, tıbbi değerlendirmeden sonra kişiye özel planlanır."
+      "sub": "Her tedavi, tıbbi danışmadan sonra kişiye özel planlanır."
     },
     "results": {
       "h1a": "Öncesi ve",
@@ -382,7 +382,7 @@
       "from": "Başlangıç",
       "includedH": "Her pakete dahil olanlar",
       "howH": "Fiyatınız nasıl belirlenir",
-      "how": "Nihai fiyatınız tıbbi değerlendirmenize bağlıdır; örneğin tedavinin kapsamı ve doktorunuzun önerdiği teknikler. Herhangi bir rezervasyon yapmadan önce kalem kalem yazılı bir teklif alırsınız."
+      "how": "Nihai fiyatınız tıbbi danışmanıza bağlıdır; örneğin tedavinin kapsamı ve doktorunuzun önerdiği teknikler. Herhangi bir rezervasyon yapmadan önce kalem kalem yazılı bir teklif alırsınız."
     },
     "journey": {
       "h1a": "Yolculuğunuz,",

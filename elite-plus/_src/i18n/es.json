@@ -292,7 +292,7 @@
   "faq": [
     {
       "q": "¿Cuánto cuesta el tratamiento?",
-      "a": "Su precio depende de su evaluación médica. Cuando nuestro equipo médico ha revisado su caso, su coordinador se lo comunica y lo confirma en un presupuesto por escrito antes de viajar. No hay costes ocultos."
+      "a": "Su precio depende de su consulta médica. Cuando nuestro equipo médico ha revisado su caso, su coordinador se lo comunica y lo confirma en un presupuesto por escrito antes de viajar. No hay costes ocultos."
     },
     {
       "q": "¿Qué incluye el paquete?",
@@ -316,7 +316,7 @@
     },
     {
       "q": "¿Es seguro tratarse en el extranjero?",
-      "a": "Sí, cuando elige una clínica autorizada. Su procedimiento lo planifica y realiza un equipo médico cualificado, en un centro que sigue estrictos protocolos de higiene y esterilización, tras una valoración médica completa. Su coordinador está en contacto con usted durante su estancia y después de volver a casa."
+      "a": "Sí, cuando elige una clínica autorizada. Su procedimiento lo planifica y realiza un equipo médico cualificado, en un centro que sigue estrictos protocolos de higiene y esterilización, tras una consulta médica completa. Su coordinador está en contacto con usted durante su estancia y después de volver a casa."
     },
     {
       "q": "¿Hablan mi idioma?",
@@ -350,7 +350,7 @@
     "services": {
       "h1a": "Nuestros",
       "h1b": "tratamientos capilares",
-      "sub": "Cada tratamiento se planifica de forma individual tras una evaluación médica."
+      "sub": "Cada tratamiento se planifica de forma individual tras una consulta médica."
     },
     "results": {
       "h1a": "Antes y",
@@ -382,7 +382,7 @@
       "from": "Desde",
       "includedH": "Qué incluye cada paquete",
       "howH": "Cómo se fija su precio",
-      "how": "Su precio final depende de su evaluación médica: por ejemplo, la extensión del tratamiento y las técnicas que recomiende su médico. Recibirá un presupuesto detallado por escrito antes de reservar nada."
+      "how": "Su precio final depende de su consulta médica: por ejemplo, la extensión del tratamiento y las técnicas que recomiende su médico. Recibirá un presupuesto detallado por escrito antes de reservar nada."
     },
     "journey": {
       "h1a": "Su proceso,",

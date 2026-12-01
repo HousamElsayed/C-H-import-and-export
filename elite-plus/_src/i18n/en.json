@@ -292,7 +292,7 @@
   "faq": [
     {
       "q": "How much does treatment cost?",
-      "a": "Your price depends on your medical assessment. Once our medical team has reviewed your case, your coordinator shares it with you and confirms it in a written quote before you travel. There are no hidden costs."
+      "a": "Your price depends on your medical consultation. Once our medical team has reviewed your case, your coordinator shares it with you and confirms it in a written quote before you travel. There are no hidden costs."
     },
     {
       "q": "What is included in the package?",
@@ -316,7 +316,7 @@
     },
     {
       "q": "Is it safe to have treatment abroad?",
-      "a": "Yes, when you choose a licensed clinic. Your procedure is planned and performed by a qualified medical team, in a facility that follows strict hygiene and sterilisation protocols, after a full medical assessment. Your coordinator stays in touch throughout your stay and after you return home."
+      "a": "Yes, when you choose a licensed clinic. Your procedure is planned and performed by a qualified medical team, in a facility that follows strict hygiene and sterilisation protocols, after a full medical consultation. Your coordinator stays in touch throughout your stay and after you return home."
     },
     {
       "q": "Do you speak my language?",
@@ -350,7 +350,7 @@
     "services": {
       "h1a": "Our",
       "h1b": "hair treatments",
-      "sub": "Each treatment is planned individually after a medical assessment."
+      "sub": "Each treatment is planned individually after a medical consultation."
     },
     "results": {
       "h1a": "Before &",
@@ -382,7 +382,7 @@
       "from": "Starting from",
       "includedH": "What every package includes",
       "howH": "How your price is set",
-      "how": "Your final price depends on your medical assessment: for example the extent of treatment and the techniques your doctor recommends. You receive a written, itemised quote before you book anything."
+      "how": "Your final price depends on your medical consultation: for example the extent of treatment and the techniques your doctor recommends. You receive a written, itemised quote before you book anything."
     },
     "journey": {
       "h1a": "Your journey,",
