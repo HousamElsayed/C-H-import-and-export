@@ -187,7 +187,7 @@ const bCity = (b, lang) => b.city?.[lang] ?? null;
 const bDoctors = (b) => DOCTORS.filter((d) => d.branch === b.slug);
 const bResults = (b) => RESULTS.filter((r) => r.branch === b.slug);
 const FLAG = { TR: '🇹🇷', EG: '🇪🇬' };
-const CCODE = { TR: 'TR', EG: 'EGY' };
+const CCODE = { TR: 'TR', EG: 'EG' };
 // Flag on desktop, short country code on phones (CSS swaps them).
 function ccTag(code) {
   if (!code) return '';
