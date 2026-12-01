@@ -24,14 +24,29 @@
       "address": "ميديكال بارك إليت، محور السادات (بجوار البوابة ٦)، مدينة الرحاب، القاهرة الجديدة",
       "lat": null,
       "lng": null,
-      "mapsUrl": null
+      "mapsUrl": null,
+      "galleryTitle": "من داخل فرع الرحاب",
+      "photos": [
+        "uploads/clinics/egypt-exterior.jpg",
+        "uploads/clinics/egypt-lobby.jpg",
+        "uploads/clinics/egypt-corridor.jpg",
+        "uploads/clinics/egypt-entrance.jpg"
+      ]
     },
     {
       "name": "فرع مساكن شيراتون",
       "address": "٧ شارع عباد الرحمن، المتفرع من شارع مصطفى رفعت، مساكن شيراتون، النزهة، مصر الجديدة",
       "lat": 30.102333,
       "lng": 31.379583,
-      "mapsUrl": "https://www.google.com/maps/search/?api=1&query=30.102333,31.379583"
+      "mapsUrl": "https://www.google.com/maps/search/?api=1&query=30.102333,31.379583",
+      "galleryTitle": "من داخل فرع مساكن شيراتون",
+      "photos": [
+        "uploads/clinics/sheraton-lounge.jpg",
+        "uploads/clinics/sheraton-reception.jpg",
+        "uploads/clinics/sheraton-window-lounge.jpg",
+        "uploads/clinics/sheraton-treatment-room.jpg",
+        "uploads/clinics/sheraton-corridor.jpg"
+      ]
     }
   ],
   "postalCode": null,

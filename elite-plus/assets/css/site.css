@@ -849,6 +849,28 @@ a:hover > .more .i, .more:hover .i { transform: translateX(4px); }
 .gallery { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin-top: 24px; }
 .gallery img, .gallery__ph { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: var(--radius); border: 1px solid var(--line); display: block; }
 .gallery__ph { display: grid; place-items: center; background: #fff; }
+.gallery-group + .gallery-group { margin-top: 30px; }
+.gallery-group__h { margin-bottom: 14px; }
+.gallery__item { display: block; width: 100%; padding: 0; border: 0; background: none; cursor: pointer; border-radius: var(--radius); overflow: hidden; }
+.gallery__item img { transition: transform .3s var(--ease); }
+.gallery__item:hover img { transform: scale(1.04); }
+.gallery__item:focus-visible { outline: 2px solid var(--orange); outline-offset: 2px; }
+
+/* Photo lightbox */
+.lb { position: fixed; inset: 0; z-index: 90; background: rgba(7, 50, 81, .93); display: grid; place-items: center;
+  padding: max(16px, env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px)) max(16px, env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px)); }
+.lb__img { max-width: 92vw; max-height: 84vh; object-fit: contain; border-radius: 8px; background: #fff; }
+.lb__btn { position: absolute; display: grid; place-items: center; width: 48px; height: 48px; border-radius: 50%; border: 0;
+  background: rgba(255, 255, 255, .15); color: #fff; cursor: pointer; transition: background .2s; }
+.lb__btn:hover { background: rgba(255, 255, 255, .3); }
+.lb__btn .i { width: 24px; height: 24px; }
+.lb__close { top: calc(env(safe-area-inset-top, 0px) + 14px); inset-inline-end: 16px; }
+.lb__nav { top: 50%; transform: translateY(-50%); }
+.lb__prev { inset-inline-start: 16px; }
+.lb__next { inset-inline-end: 16px; }
+.lb__count { position: absolute; bottom: calc(env(safe-area-inset-bottom, 0px) + 18px); left: 50%; transform: translateX(-50%); direction: ltr;
+  color: #fff; font-size: var(--fs-small); font-weight: 600; background: rgba(255, 255, 255, .15); padding: 4px 12px; border-radius: 999px; }
+@media (max-width: 560px) { .lb__btn { width: 42px; height: 42px; } .lb__img { max-height: 78vh; } }
 @media (max-width: 1023px) { .gallery { gap: 12px; } }
 @media (max-width: 599px) { .gallery { grid-template-columns: 1fr; } }
 @media (max-width: 359px) { .hdr .logo img, .hdr .brand img { width: 118px; } .hdr__in { gap: 4px; } .hdr__actions { gap: 0; } }

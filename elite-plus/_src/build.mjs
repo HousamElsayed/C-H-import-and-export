@@ -411,6 +411,16 @@ function layout({ lang, key, p = '', title, desc, body, ld = [], pageName, noind
 <div class="fabs">${socialBtns(lang, 'fab')}<a class="fab fab--wa" href="${wa}"${waAttr} target="_blank" rel="noopener" data-ev="whatsapp_click" aria-label="WhatsApp ${esc(L.a11y.ext)}">${icon('wa')}</a></div>
 <div class="mbar"><a class="btn btn--primary" href="${href(lang, 'assessment/')}${branch ? `?branch=${branch.slug}` : ''}" data-ev="cta_click"><span>${esc(L.nav.assessment)}</span></a><a class="btn btn--wa" href="${wa}"${waAttr} target="_blank" rel="noopener" data-ev="whatsapp_click">${icon('wa')}<span>${esc(L.nav.whatsapp)}</span></a></div>`;
 
+  const lbClose = { en: 'Close', ar: 'إغلاق', tr: 'Kapat', de: 'Schließen', es: 'Cerrar' }[lang] || 'Close';
+  const lightbox = `
+<div class="lb" data-lb hidden role="dialog" aria-modal="true" aria-label="${esc(L.branch?.photosH ?? 'Photos')}">
+  <button class="lb__btn lb__close" type="button" data-lb-close aria-label="${esc(lbClose)}">${icon('close')}</button>
+  <button class="lb__btn lb__nav lb__prev" type="button" data-lb-prev aria-label="${esc(L.a11y.prev)}">${icon('arrow', 'i-flip i-rev')}</button>
+  <img class="lb__img" data-lb-img alt="">
+  <button class="lb__btn lb__nav lb__next" type="button" data-lb-next aria-label="${esc(L.a11y.next)}">${icon('arrow', 'i-flip')}</button>
+  <div class="lb__count" data-lb-count aria-hidden="true"></div>
+</div>`;
+
   const ogImg = absUrl(asset(`img/og-${lang}.png`));
   return `<!doctype html>
 <html lang="${lang}" dir="${dir}">
@@ -455,6 +465,7 @@ ${final}
 ${footer}
 ${floating}
 ${cookie}
+${lightbox}
 </body>
 </html>`;
 }
@@ -463,6 +474,13 @@ function address(lang, b) {
   const parts = [b.street, b.district, [b.postalCode, bCity(b, lang)].filter(Boolean).join(' '), bCountry(b, lang)].filter(Boolean);
   if (!b.street || !bCity(b, lang)) return todo('full address', `branches/${b.slug}.street/city`) + ' ' + esc(parts.join(', '));
   return esc(parts.join(', '));
+}
+
+// Clickable photo grid: each image opens the shared lightbox (data-lightbox groups one gallery).
+function galleryGrid(items, alt, bslug) {
+  return `<ul class="gallery" data-lightbox>${items.map((g) => g
+    ? `<li><button type="button" class="gallery__item" data-lb-src="${imgSrc(g)}"><img src="${imgSrc(g)}" alt="${esc(alt)}" loading="lazy" width="800" height="600"></button></li>`
+    : `<li><div class="gallery__ph">${todo('clinic photo', `branches/${bslug}.photos`)}</div></li>`).join('')}</ul>`;
 }
 
 // A branch with several locations renders each as a labelled address with a directions link;
@@ -691,10 +709,16 @@ function branchPage(lang, b) {
       ${waBtn(lang, L.hero.cta2, `${L.meta.siteName} ${country}`, b.bookingUrl ? 'outline' : 'primary', 'whatsapp_click', b)}</div>
   </div>
 </div></section>
-${gallery.length ? `<section class="sec sec--grey" aria-labelledby="bphotos-title"><div class="wrap">
+${(() => {
+    const alt = `${L.meta.siteName} – ${country}`;
+    const groups = b.locations?.some((loc) => loc.photos?.length)
+      ? b.locations.filter((loc) => loc.photos?.length).map((loc) => `<div class="gallery-group"><h3 class="h3 gallery-group__h" dir="rtl">${esc(loc.galleryTitle || loc.name || '')}</h3>${galleryGrid(loc.photos, alt, b.slug)}</div>`).join('')
+      : (gallery.length ? galleryGrid(gallery, alt, b.slug) : '');
+    return groups ? `<section class="sec sec--grey" aria-labelledby="bphotos-title"><div class="wrap">
   <h2 class="h2" id="bphotos-title">${esc(B.photosH)}</h2>
-  <ul class="gallery">${gallery.map((g) => `<li>${g ? `<img src="${imgSrc(g)}" alt="${esc(`${L.meta.siteName} – ${country}`)}" loading="lazy" width="800" height="600">` : `<div class="gallery__ph">${todo('clinic photo', `branches/${b.slug}.photos`)}</div>`}</li>`).join('')}</ul>
-</div></section>` : ''}`;
+  ${groups}
+</div></section>` : '';
+  })()}`;
   const [t, d] = B.meta;
   return layout({ lang, key: 'branch', p: `${b.slug}/`, pageName: `${L.meta.siteName} ${country}`, title: f(t), desc: f(d), body, ld: [bc.ld, orgLd(lang), branchLd(lang, b)], branch: b });
 }

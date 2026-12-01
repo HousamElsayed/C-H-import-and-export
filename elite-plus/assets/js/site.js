@@ -182,6 +182,30 @@
     apply(sel.value);
   })();
 
+  // ---------- photo lightbox ----------
+  const lb = $('[data-lb]');
+  if (lb) {
+    const img = $('[data-lb-img]', lb), count = $('[data-lb-count]', lb);
+    let list = [], idx = 0, lastFocus = null;
+    const show = () => { img.src = list[idx]; count.textContent = (idx + 1) + ' / ' + list.length; };
+    const move = (d) => { idx = (idx + d + list.length) % list.length; show(); };
+    const open = (items, i) => { list = items; idx = i; lastFocus = document.activeElement; lb.hidden = false; document.body.style.overflow = 'hidden'; show(); $('[data-lb-close]', lb).focus(); };
+    const close = () => { lb.hidden = true; document.body.style.overflow = ''; img.src = ''; if (lastFocus) lastFocus.focus(); };
+    $$('[data-lightbox]').forEach((gal) => {
+      const btns = $$('[data-lb-src]', gal);
+      const items = btns.map((b) => b.dataset.lbSrc);
+      btns.forEach((b, i) => b.addEventListener('click', () => open(items, i)));
+    });
+    $('[data-lb-close]', lb).addEventListener('click', close);
+    $('[data-lb-prev]', lb).addEventListener('click', () => move(-1));
+    $('[data-lb-next]', lb).addEventListener('click', () => move(1));
+    lb.addEventListener('click', (e) => { if (e.target === lb) close(); });
+    document.addEventListener('keydown', (e) => { if (lb.hidden) return; if (e.key === 'Escape') close(); else if (e.key === 'ArrowRight') move(1); else if (e.key === 'ArrowLeft') move(-1); });
+    let sx = null;
+    lb.addEventListener('touchstart', (e) => { sx = e.touches[0].clientX; }, { passive: true });
+    lb.addEventListener('touchend', (e) => { if (sx === null) return; const dx = e.changedTouches[0].clientX - sx; if (Math.abs(dx) > 45) move(dx < 0 ? 1 : -1); sx = null; });
+  }
+
   // ---------- scroll reveal ----------
   if ('IntersectionObserver' in window && !reduced) {
     const io = new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) { e.target.classList.add('is-in'); io.unobserve(e.target); } }), { rootMargin: '0px 0px -8% 0px' });
