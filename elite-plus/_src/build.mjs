@@ -465,6 +465,17 @@ function address(lang, b) {
   return esc(parts.join(', '));
 }
 
+// A branch with several locations renders each as a labelled address with a directions link;
+// otherwise it falls back to the single-address line.
+function addressBlock(lang, b) {
+  if (!b.locations?.length) return `<p>${address(lang, b)}</p>`;
+  const dir = I[lang].branch.directions; const ext = esc(I[lang].a11y.ext);
+  return `<ul class="loc-list">${b.locations.map((loc) => {
+    const maps = loc.mapsUrl || (loc.lat && loc.lng ? `https://www.google.com/maps/search/?api=1&query=${loc.lat},${loc.lng}` : null);
+    return `<li class="loc">${loc.name ? `<strong class="loc__name" dir="rtl">${esc(loc.name)}</strong>` : ''}<span class="loc__addr" dir="rtl">${esc(loc.address)}</span>${maps ? `<a class="loc__dir" href="${esc(maps)}" target="_blank" rel="noopener">${icon('pin', 'loc__pin')}<span>${esc(dir)}</span> <span class="sr-only">${ext}</span></a>` : ''}</li>`;
+  }).join('')}</ul>`;
+}
+
 // ---------- home sections ----------
 // Welcome hero: a framed card with the full welcome image (logo included) as a wide banner,
 // the headline and calls to action underneath. Motion: slow Ken Burns drift, a light sheen,
@@ -667,7 +678,7 @@ function branchPage(lang, b) {
 <section class="sec" aria-labelledby="bvisit-title"><div class="wrap split">
   <div>${sectionHead(P.h1a, B.visitH2a, B.visitH2b, { id: 'bvisit-title' })}
     <ul class="contact-list">
-      ${row('pin', P.address, `<p>${address(lang, b)}</p>`)}
+      ${row('pin', P.address, addressBlock(lang, b))}
       ${row('wa', 'WhatsApp', `<p>${b.whatsapp ? `<a href="${waHref(lang, `${L.meta.siteName} ${country}`, b)}" target="_blank" rel="noopener" dir="ltr" data-ev="whatsapp_click">+${esc(b.whatsapp)}</a>` : todo('WhatsApp', `branches/${b.slug}.whatsapp`)}</p>`)}
       ${row('phone', P.phone, `<p>${b.phone ? `<a href="tel:${esc(b.phone.replace(/\s/g, ''))}" dir="ltr" data-ev="phone_click">${esc(b.phone)}</a>` : todo('phone', `branches/${b.slug}.phone`)}</p>`)}
       ${row('mail', P.email, `<p>${b.email ? `<a href="mailto:${esc(b.email)}">${esc(b.email)}</a>` : todo('email', `branches/${b.slug}.email`)}</p>`)}
@@ -862,7 +873,7 @@ function contactPage(lang) {
   <div class="cbranches">${BRANCHES.map((b) => `<article class="cbranch">
     <h2 class="h3">${FLAG[b.countryCode] ?? ''} ${esc(bCountry(b, lang))}</h2>
     <ul class="ftr__contact cbranch__list">
-      <li>${icon('pin')}<span>${address(lang, b)}</span></li>
+      <li>${icon('pin')}<div>${addressBlock(lang, b)}</div></li>
       <li>${icon('wa')}${b.whatsapp ? `<a href="${waHref(lang, `Contact ${bCountry(b, lang)}`, b)}" target="_blank" rel="noopener" dir="ltr" data-ev="whatsapp_click">+${esc(b.whatsapp)}</a>` : todo('WhatsApp', `branches/${b.slug}.whatsapp`)}</li>
       <li>${icon('clock')}<span>${b.hours ? b.hours.map((x) => `<span dir="ltr">${esc(x)}</span>`).join(', ') : todo('opening hours', `branches/${b.slug}.hours`)}</span></li>
       <li>${icon('phone')}${b.phone ? `<a href="tel:${esc(b.phone.replace(/\s/g, ''))}" dir="ltr" data-ev="phone_click">${esc(b.phone)}</a>` : todo('phone', `branches/${b.slug}.phone`)}</li>

@@ -18,6 +18,22 @@
   },
   "street": "Medical Park Elite, El Sadat Axis (beside Gate 6)",
   "district": "Al Rehab City, New Cairo",
+  "locations": [
+    {
+      "name": "فرع الرحاب",
+      "address": "ميديكال بارك إليت، محور السادات (بجوار البوابة ٦)، مدينة الرحاب، القاهرة الجديدة",
+      "lat": null,
+      "lng": null,
+      "mapsUrl": null
+    },
+    {
+      "name": "فرع مساكن شيراتون",
+      "address": "٧ شارع عباد الرحمن، المتفرع من شارع مصطفى رفعت، مساكن شيراتون، النزهة، مصر الجديدة",
+      "lat": 30.102333,
+      "lng": 31.379583,
+      "mapsUrl": "https://www.google.com/maps/search/?api=1&query=30.102333,31.379583"
+    }
+  ],
   "postalCode": null,
   "lat": null,
   "lng": null,

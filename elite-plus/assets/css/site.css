@@ -837,6 +837,15 @@ a:hover > .more .i, .more:hover .i { transform: translateX(4px); }
 @media (max-width: 767px) { .mbar { box-shadow: none; border-top: 1px solid var(--line); } }
 
 /* ---------- clinic photo gallery ---------- */
+/* Multiple clinic locations within one branch */
+.loc-list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 16px; }
+.loc { display: flex; flex-direction: column; gap: 3px; }
+.loc + .loc { padding-top: 16px; border-top: 1px solid var(--line); }
+.loc__name { font-weight: 700; }
+.loc__addr { color: var(--text-muted); }
+.loc__dir { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; color: var(--orange-text); margin-top: 3px; width: fit-content; }
+.loc__pin { width: 16px; height: 16px; }
+
 .gallery { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin-top: 24px; }
 .gallery img, .gallery__ph { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: var(--radius); border: 1px solid var(--line); display: block; }
 .gallery__ph { display: grid; place-items: center; background: #fff; }
