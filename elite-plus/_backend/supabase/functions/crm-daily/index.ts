@@ -1,0 +1,160 @@
+// Supabase Edge Function: POST /functions/v1/crm-daily
+//   {action:'daily', branch?, day?}  → today's (or day's) reservations per clinic, sent to the admin Telegram chat(s)
+//   {action:'sla'}                   → alert for new requests with no response after SLA_MINUTES (default 60)
+// Called by pg_cron (header x-cron-secret = Vault secret 'crm_cron_secret') or by an active admin from the CRM ("send now").
+// Privacy: messages carry first name + initial, service and time only — never phone numbers or health answers.
+// Env: TELEGRAM_BOT_TOKEN, TELEGRAM_ADMIN_CHAT_ID (comma-separated), ROUTING_JSON / TELEGRAM_CHAT_ID (SLA alerts
+// per clinic, same format as the leads function), CRM_TG_LANG ('ar' | 'en', default 'ar'), SLA_MINUTES.
+// Deploy with verify_jwt = false (cron secret or admin session checked below).
+import { createClient } from 'jsr:@supabase/supabase-js@2';
+
+const env = (k: string) => Deno.env.get(k) ?? '';
+const db = createClient(env('SUPABASE_URL'), env('SUPABASE_SERVICE_ROLE_KEY'), { auth: { persistSession: false } });
+const ORIGINS = (env('CRM_ALLOWED_ORIGINS') || env('ALLOWED_ORIGINS')).split(',').map((s) => s.trim()).filter(Boolean);
+const LANG = env('CRM_TG_LANG') === 'en' ? 'en' : 'ar';
+const SLA_MIN = Math.max(15, Number(env('SLA_MINUTES')) || 60);
+
+const T = {
+  ar: {
+    day: 'جدول اليوم', none: 'لا توجد مواعيد محجوزة اليوم.', count: (n: number) => `${n} ${n === 1 ? 'موعد' : 'مواعيد'}`,
+    st: { scheduled: 'محجوز', confirmed: 'مؤكد ✅' } as Record<string, string>,
+    sla: (m: number) => `⏰ طلبات بلا رد منذ أكثر من ${m} دقيقة:`, assigned: 'المسؤول', unassigned: 'غير مُسنَد',
+    clinic: { turkey: '🇹🇷 إسطنبول، تركيا', egypt: '🇪🇬 القاهرة، مصر', unsure: 'غير محدد' } as Record<string, string>,
+  },
+  en: {
+    day: "Today's schedule", none: 'No reservations today.', count: (n: number) => `${n} appointment${n === 1 ? '' : 's'}`,
+    st: { scheduled: 'reserved', confirmed: 'confirmed ✅' } as Record<string, string>,
+    sla: (m: number) => `⏰ Requests with no response for over ${m} min:`, assigned: 'Owner', unassigned: 'unassigned',
+    clinic: { turkey: '🇹🇷 Istanbul, Türkiye', egypt: '🇪🇬 Cairo, Egypt', unsure: 'Not chosen' } as Record<string, string>,
+  },
+}[LANG];
+const SERVICE: Record<string, [string, string]> = {
+  'hair-transplant': ['زراعة الشعر', 'Hair transplant'],
+  'beard-moustache-transplant': ['زراعة اللحية والشارب', 'Beard & moustache'],
+  'scar-hair-transplant': ['زراعة الشعر في الندبات', 'Scar hair transplant'],
+  'g-cell-hair-therapy': ['علاج G-Cell', 'G-Cell therapy'],
+  'stem-cell-hair-therapy': ['الخلايا الجذعية', 'Stem cell therapy'],
+  'regenera-activa': ['ريجينيرا أكتيفا', 'Regenera Activa'],
+  'prp-hair-treatment': ['البلازما PRP', 'PRP'],
+  'hair-mesotherapy': ['الميزوثيرابي', 'Mesotherapy'],
+};
+const svc = (s: string | null) => (s && SERVICE[s] ? SERVICE[s][LANG === 'ar' ? 0 : 1] : s ?? '—');
+const short = (name: string) => { const p = name.trim().split(/\s+/); return p.length > 1 ? `${p[0]} ${p[p.length - 1][0]}.` : p[0]; };
+const localDate = (d: Date, tz: string) => new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
+const localTime = (d: Date, tz: string) => new Intl.DateTimeFormat('en-GB', { timeZone: tz, hour: '2-digit', minute: '2-digit', hour12: false }).format(d);
+const longDate = (d: Date, tz: string) => new Intl.DateTimeFormat(LANG === 'ar' ? 'ar-u-nu-latn' : 'en-GB', { timeZone: tz, weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(d);
+
+function headers(origin: string | null) {
+  const ok = origin && ORIGINS.includes(origin);
+  return { 'Access-Control-Allow-Origin': ok ? origin! : 'null', 'Access-Control-Allow-Headers': 'authorization, apikey, content-type, x-client-info, x-supabase-api-version', 'Access-Control-Allow-Methods': 'POST, OPTIONS', 'Vary': 'Origin' };
+}
+const json = (h: Record<string, string>, status: number, body: unknown) =>
+  new Response(JSON.stringify(body), { status, headers: { ...h, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+
+async function telegram(chatIds: string[], text: string) {
+  const token = env('TELEGRAM_BOT_TOKEN');
+  if (!token || !chatIds.length) return false;
+  for (const chat_id of chatIds) {
+    const r = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ chat_id, text, disable_web_page_preview: true }),
+    });
+    if (!r.ok) throw new Error(`telegram ${r.status}`);
+  }
+  return true;
+}
+const adminChats = () => env('TELEGRAM_ADMIN_CHAT_ID').split(',').map((s) => s.trim()).filter(Boolean);
+function branchChat(branch: string) {
+  try { const r = JSON.parse(env('ROUTING_JSON') || '{}'); if (r[branch]?.telegramChatId) return [String(r[branch].telegramChatId)]; } catch { /* ignore */ }
+  return adminChats().length ? adminChats() : (env('TELEGRAM_CHAT_ID') ? [env('TELEGRAM_CHAT_ID')] : []);
+}
+
+async function daily(onlyBranch?: string, day?: string) {
+  const { data: clinics } = await db.from('clinics').select('branch, timezone').order('branch', { ascending: false });
+  const now = new Date();
+  const from = new Date(now.getTime() - 40 * 3600e3).toISOString();
+  const to = new Date(now.getTime() + 40 * 3600e3 + (day ? 400 * 86400e3 : 0)).toISOString();
+  const messages: { branch: string; text: string; count: number }[] = [];
+  for (const c of clinics ?? []) {
+    if (onlyBranch && c.branch !== onlyBranch) continue;
+    const target = day ?? localDate(now, c.timezone);
+    const { data: appts, error } = await db.from('appointments')
+      .select('starts_at, ends_at, status, service, leads(name, service)')
+      .eq('branch', c.branch).in('status', ['scheduled', 'confirmed'])
+      .gte('starts_at', day ? new Date(Date.parse(`${day}T00:00:00Z`) - 86400e3).toISOString() : from).lt('starts_at', day ? new Date(Date.parse(`${day}T00:00:00Z`) + 2 * 86400e3).toISOString() : to)
+      .order('starts_at');
+    if (error) throw error;
+    const list = (appts ?? []).filter((a) => localDate(new Date(a.starts_at), c.timezone) === target);
+    const head = `📅 ${T.day} — ${T.clinic[c.branch]}\n${longDate(new Date(`${target}T12:00:00Z`), 'UTC')}\n${list.length ? T.count(list.length) : T.none}`;
+    const lines = list.map((a) => {
+      const lead = (a as unknown as { leads: { name: string; service: string | null } | null }).leads;
+      return `• ${localTime(new Date(a.starts_at), c.timezone)}–${localTime(new Date(a.ends_at), c.timezone)} · ${short(lead?.name ?? '—')} · ${svc(a.service ?? lead?.service ?? null)} · ${T.st[a.status] ?? a.status}`;
+    });
+    messages.push({ branch: c.branch, text: [head, ...lines].join('\n'), count: list.length });
+  }
+  return messages;
+}
+
+async function sla() {
+  const now = Date.now();
+  const { data: leads, error } = await db.from('leads')
+    .select('id, name, branch, service, assigned_to, created_at')
+    .eq('status', 'new').eq('is_partial', false).is('first_response_at', null).is('sla_alerted_at', null)
+    .lt('created_at', new Date(now - SLA_MIN * 60e3).toISOString())
+    .gt('created_at', new Date(now - 3 * 86400e3).toISOString())
+    .limit(50);
+  if (error) throw error;
+  if (!leads?.length) return { alerted: 0 };
+  const { data: staff } = await db.from('staff').select('user_id, full_name, email');
+  const who = (id: string | null) => { const s = staff?.find((x) => x.user_id === id); return s ? (s.full_name || s.email) : T.unassigned; };
+  const byBranch = new Map<string, typeof leads>();
+  for (const l of leads) byBranch.set(l.branch, [...(byBranch.get(l.branch) ?? []), l]);
+  let alerted = 0;
+  for (const [branch, list] of byBranch) {
+    const text = [T.sla(SLA_MIN), ...list.map((l) => `• ${short(l.name)} · ${svc(l.service)} · ${T.clinic[branch] ?? branch} · ${T.assigned}: ${who(l.assigned_to)} · ${Math.round((now - Date.parse(l.created_at)) / 60e3)}′`)].join('\n');
+    const sent = await telegram(branchChat(branch), text);
+    if (sent) {
+      await db.from('leads').update({ sla_alerted_at: new Date().toISOString() }).in('id', list.map((l) => l.id));
+      alerted += list.length;
+    }
+  }
+  return { alerted, telegram: Boolean(env('TELEGRAM_BOT_TOKEN')) };
+}
+
+Deno.serve(async (req) => {
+  const h = headers(req.headers.get('origin'));
+  if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: h });
+  if (req.method !== 'POST') return json(h, 405, { error: 'METHOD' });
+
+  // The cron secret lives only in Vault; the database tells us whether the presented value matches.
+  const presented = req.headers.get('x-cron-secret') ?? '';
+  const fromCron = presented.length >= 24 &&
+    (await db.rpc('crm_secret_ok', { p_name: 'crm_cron_secret', p_value: presented })).data === true;
+  if (!fromCron) {
+    const origin = req.headers.get('origin');
+    if (origin && !ORIGINS.includes(origin)) return json(h, 403, { error: 'ORIGIN' });
+    const token = (req.headers.get('authorization') ?? '').replace(/^Bearer\s+/i, '');
+    const { data } = token ? await db.auth.getUser(token) : { data: { user: null } };
+    if (!data.user) return json(h, 401, { error: 'UNAUTHENTICATED' });
+    const { data: me } = await db.from('staff').select('role, active').eq('user_id', data.user.id).maybeSingle();
+    if (!me?.active || me.role !== 'admin') return json(h, 403, { error: 'FORBIDDEN' });
+  }
+
+  let body: Record<string, unknown> = {};
+  try { body = await req.json(); } catch { /* empty body is fine */ }
+  try {
+    if (body.action === 'sla') {
+      if (!fromCron) return json(h, 403, { error: 'CRON_ONLY' });
+      return json(h, 200, await sla());
+    }
+    const branch = ['turkey', 'egypt'].includes(String(body.branch)) ? String(body.branch) : undefined;
+    const day = /^\d{4}-\d{2}-\d{2}$/.test(String(body.day ?? '')) ? String(body.day) : undefined;
+    const messages = await daily(branch, day);
+    const text = messages.map((m) => m.text).join('\n\n');
+    const sent = await telegram(adminChats(), text);
+    return json(h, 200, { sent, skipped: sent ? undefined : 'telegram_not_configured', messages });
+  } catch (e) {
+    console.error(JSON.stringify({ level: 'error', msg: 'crm-daily failed', err: String(e) }));
+    return json(h, 500, { error: 'FAILED' });
+  }
+});

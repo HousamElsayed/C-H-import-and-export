@@ -1,0 +1,30 @@
+# Elite+ CRM
+
+Static single-page app (`index.html` + `assets/`) on top of the Elite+ Supabase project. No build step.
+Published by GitHub Pages at `/C-H-import-and-export/crm/` (not indexed: `noindex`, strict CSP).
+
+## How it is protected
+- Staff sign in with Supabase Auth (email + password). Accounts are created by an admin in **Team**;
+  the temporary password must be changed at first sign-in.
+- Every table has row-level security: admins see both clinics; a coordinator sees only their clinic
+  (plus "clinic not chosen" requests, the shared queue).
+- Stage changes, bookings and assignments go only through database functions:
+  `crm_log_contact` (comment required; follow-up required for open leads; date/time required to reserve;
+  reason required to mark lost; opening hours and clinic capacity enforced), `crm_appointment_update`,
+  `crm_assign`. Direct `UPDATE` of those columns is revoked.
+- Edge functions: `crm-admin` (staff accounts, admin only) and `crm-daily` (daily schedule + 1-hour SLA
+  alerts to Telegram; called by `pg_cron` with a Vault-held secret).
+
+## Schedules (pg_cron)
+- `crm-daily-schedule` — 05:00 UTC (08:00 Istanbul): today's reservations per clinic → admin Telegram.
+- `crm-sla-check` — every 10 min: new requests with no reply after 60 min → clinic Telegram.
+
+## Telegram setup (Supabase → Edge Functions → Secrets)
+- `TELEGRAM_BOT_TOKEN` — from @BotFather (also used by the website's `leads` function).
+- `TELEGRAM_ADMIN_CHAT_ID` — admin chat/group id(s), comma-separated (daily schedule).
+- `ROUTING_JSON` — per-clinic chats for new-lead and SLA alerts, e.g.
+  `{"turkey":{"telegramChatId":"-100…"},"egypt":{"telegramChatId":"-100…"}}`
+- Optional: `CRM_TG_LANG` (`ar` default | `en`), `SLA_MINUTES` (default 60).
+
+## Defaults to confirm with the clinics (editable in Settings)
+Türkiye Mon–Sat, Egypt Sat–Thu, 09:00–18:00, 60-minute slots, 2 patients at the same time.

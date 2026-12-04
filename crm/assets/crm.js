@@ -1,0 +1,916 @@
+/* Elite+ CRM — single-page app on Supabase (auth + row-level security + RPC functions).
+   Every stage change goes through crm_log_contact() (comment required, reservation requires date/time). */
+(() => {
+  'use strict';
+  const C = window.CRM_CONFIG;
+  const D = window.CRM_I18N;
+  const sb = window.supabase.createClient(C.supabaseUrl, C.supabaseKey, {
+    auth: { persistSession: true, autoRefreshToken: true, storageKey: 'eliteplus-crm-auth' },
+  });
+
+  const STAGES = ['partial', 'new', 'contacted', 'qualified', 'booked', 'lost', 'spam'];
+  const BOARD = ['new', 'contacted', 'qualified', 'booked', 'lost'];
+  const OPEN = ['new', 'contacted', 'qualified'];
+  const OUTCOMES = ['no_answer', 'contacted', 'qualified', 'booked', 'lost'];
+  const OUTCOME_COLOR = { no_answer: 'var(--s-partial)', contacted: 'var(--s-contacted)', qualified: 'var(--s-qualified)', booked: 'var(--s-booked)', lost: 'var(--s-lost)' };
+  const APPT_COLOR = { scheduled: 'var(--s-new)', confirmed: 'var(--s-booked)', completed: 'var(--navy)', cancelled: 'var(--s-lost)', no_show: 'var(--bad)' };
+  const DURATIONS = [30, 60, 90, 120, 180, 240, 360, 480];
+  const SERVICE_MINUTES = { 'hair-transplant': 480, 'beard-moustache-transplant': 360, 'beard-transplant': 360, 'moustache-transplant': 240, 'eyebrow-transplant': 240, 'scar-hair-transplant': 360, 'burn-scar-hair-transplant': 360, 'stem-cell-hair-therapy': 180, 'g-cell-hair-therapy': 120, 'regenera-activa': 120, 'prp-hair-treatment': 60, 'hair-mesotherapy': 60 };
+  const LEAD_COLS = 'id,created_at,status,is_partial,lang,name,country,phone,email,category,service,answers,age_range,gender,preferred_month,photo_paths,consent_given,consent_version,consent_at,attribution,page,assigned_to,branch,next_follow_up,booked_at,treatment_date,revenue,revenue_currency,lost_reason,source,campaign_id,first_response_at,last_contact_at,contact_attempts,estimated_value';
+  const SLA = C.slaMinutes || 60;
+  const MIN = 60e3, HOUR = 3600e3, DAY = 86400e3;
+
+  const S = {
+    lang: pickLang(), view: 'overview', user: null, me: null,
+    staff: [], leads: [], appts: [], clinics: [], hours: [], closures: [], campaigns: [], report: [],
+    f: { clinic: 'all', q: '', stage: 'all', owner: 'all', incomplete: false },
+    cal: { branch: null, start: null, day: null, slots: [] },
+    open: null, events: [], photos: [], loaded: false,
+  };
+
+  // ---------------------------------------------------------------- helpers
+  function pickLang() { try { const l = localStorage.getItem('crm-lang'); if (l === 'ar' || l === 'en') return l; } catch { /* storage blocked */ } return 'ar'; }
+  const L = () => D[S.lang];
+  const $ = (sel, root = document) => root.querySelector(sel);
+  const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const isAdmin = () => S.me?.role === 'admin';
+  const multiClinic = () => isAdmin() || !S.me?.branch;
+  const flag = (cc) => (/^[A-Z]{2}$/.test(cc || '') ? String.fromCodePoint(...[...cc].map((c) => 127397 + c.charCodeAt(0))) : '');
+  const initials = (n) => (n || '?').trim().split(/\s+/).map((p) => p[0]).slice(0, 2).join('').toUpperCase();
+  const svcName = (s) => (s ? L().services[s] || s.replace(/-/g, ' ') : '—');
+  const clinicTz = (b) => S.clinics.find((c) => c.branch === b)?.timezone || 'Europe/Istanbul';
+  const staffById = (id) => S.staff.find((s) => s.user_id === id);
+  const staffName = (id) => { if (!id) return L().common.unassigned; const s = staffById(id); return s ? (s.full_name || s.email || '—') : '—'; };
+  const money = (n, cur) => (n == null || n === '' ? '—' : new Intl.NumberFormat(L().locale, { style: 'currency', currency: cur || C.currency, maximumFractionDigits: 0 }).format(Number(n)));
+  const fmtDT = (iso, tz) => (iso ? new Intl.DateTimeFormat(L().locale, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false, ...(tz ? { timeZone: tz } : {}) }).format(new Date(iso)) : '—');
+  const fmtDate = (iso, tz) => (iso ? new Intl.DateTimeFormat(L().locale, { weekday: 'short', day: 'numeric', month: 'short', ...(tz ? { timeZone: tz } : {}) }).format(new Date(iso)) : '—');
+  const fmtLongDay = (ymd) => new Intl.DateTimeFormat(L().locale, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(ymd + 'T12:00:00Z'));
+  const tzYMD = (d, tz) => new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
+  const tzHM = (d, tz) => new Intl.DateTimeFormat('en-GB', { timeZone: tz, hour: '2-digit', minute: '2-digit', hour12: false }).format(d);
+  const addDays = (ymd, n) => new Date(Date.parse(ymd + 'T12:00:00Z') + n * DAY).toISOString().slice(0, 10);
+  const dow = (ymd) => new Date(ymd + 'T12:00:00Z').getUTCDay();
+  const mondayOf = (ymd) => addDays(ymd, -((dow(ymd) + 6) % 7));
+  function dur(ms) {
+    const m = Math.max(1, Math.round(Math.abs(ms) / MIN)); const c = L().common;
+    if (m < 60) return `${m} ${c.min}`;
+    if (m < 48 * 60) return `${Math.round(m / 60)} ${c.hr}`;
+    return `${Math.round(m / 1440)} ${c.day}`;
+  }
+  const ago = (iso) => L().common.ago(dur(Date.now() - Date.parse(iso)));
+  // Wall-clock time in a clinic time zone → UTC instant.
+  function zoned(ymd, hm, tz) {
+    const [y, mo, d] = ymd.split('-').map(Number); const [h, mi] = hm.split(':').map(Number);
+    let t = Date.UTC(y, mo - 1, d, h, mi);
+    for (let i = 0; i < 2; i++) {
+      const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: tz, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric' }).formatToParts(new Date(t)).map((x) => [x.type, x.value]));
+      const asUtc = Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute);
+      t -= asUtc - Date.UTC(y, mo - 1, d, h, mi);
+    }
+    return new Date(t);
+  }
+  function localInput(d) { const p = (n) => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`; }
+  function startOfLocalDay(offset = 0) { const d = new Date(); d.setHours(0, 0, 0, 0); return new Date(d.getTime() + offset * DAY); }
+  const stageColor = (s) => `var(--s-${s})`;
+  const pill = (s) => `<span class="pill" style="--c:${stageColor(s)}">${esc(L().stages[s] || s)}</span>`;
+  const apptPill = (s) => `<span class="pill" style="--c:${APPT_COLOR[s] || 'var(--muted)'}">${esc(L().appt[s] || s)}</span>`;
+
+  function slaInfo(l) {
+    if (l.status !== 'new' || l.is_partial || l.first_response_at) return null;
+    const age = Date.now() - Date.parse(l.created_at); const left = SLA * MIN - age;
+    if (left > 15 * MIN) return { cls: 'ok', txt: L().lead.dueIn(dur(left)), over: false };
+    if (left > 0) return { cls: 'due', txt: L().lead.dueIn(dur(left)), over: false };
+    return { cls: 'over', txt: L().lead.overdueBy(dur(-left)), over: true };
+  }
+  const followDue = (l) => OPEN.includes(l.status) && l.next_follow_up && Date.parse(l.next_follow_up) <= startOfLocalDay(1).getTime();
+  const slaChip = (l) => { const s = slaInfo(l); if (s) return `<span class="sla sla--${s.cls}">⏱ ${esc(s.txt)}</span>`; if (followDue(l)) { const over = Date.parse(l.next_follow_up) < Date.now(); return `<span class="sla sla--${over ? 'over' : 'due'}">↻ ${esc(fmtDT(l.next_follow_up))}</span>`; } return ''; };
+
+  const ICON = {
+    phone: '<svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1.9.4 1.8.7 2.7a2 2 0 0 1-.5 2.1L8 9.8a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.7.7a2 2 0 0 1 1.7 2z"/></svg>',
+    wa: '<svg class="i" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M.5 23.5l1.6-6A11.4 11.4 0 1 1 12 23.4a11.5 11.5 0 0 1-5.5-1.4zM12 2.3A9.3 9.3 0 0 0 4 16.3l.3.5-1 3.5 3.6-.9.5.3A9.3 9.3 0 1 0 12 2.3zm5.4 13.2c-.3-.1-1.7-.8-2-.9s-.5-.1-.7.1-.8.9-.9 1.1-.3.2-.6.1a7.6 7.6 0 0 1-3.8-3.3c-.3-.5.3-.5.8-1.6.1-.2 0-.4 0-.5l-.9-2.2c-.2-.6-.5-.5-.7-.5h-.6a1.1 1.1 0 0 0-.8.4 3.4 3.4 0 0 0-1.1 2.5 5.9 5.9 0 0 0 1.2 3.1 13.4 13.4 0 0 0 5.2 4.6c1.9.8 2.7.9 3.6.7a3.1 3.1 0 0 0 2-1.4 2.5 2.5 0 0 0 .2-1.4c-.1-.2-.3-.2-.6-.4z"/></svg>',
+    log: '<svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 1 1 3 3L7 19l-4 1 1-4z"/></svg>',
+  };
+
+  let toastTimer;
+  function toast(msg, err = false) {
+    const el = $('#toast'); el.textContent = msg; el.className = 'toast show' + (err ? ' toast--err' : '');
+    clearTimeout(toastTimer); toastTimer = setTimeout(() => { el.className = 'toast'; }, err ? 4200 : 2400);
+  }
+  async function errText(e) {
+    if (!e) return L().errors.generic;
+    try { if (e.context && typeof e.context.json === 'function') { const j = await e.context.json(); if (j?.error && L().errors[j.error]) return L().errors[j.error]; } } catch { /* not JSON */ }
+    const msg = String(e.message || e);
+    const code = Object.keys(L().errors).find((k) => msg.includes(k));
+    if (code) return L().errors[code];
+    if (/fetch|network|Failed to/i.test(msg)) return L().errors.network;
+    return L().errors.generic;
+  }
+
+  // ---------------------------------------------------------------- language
+  function applyLang() {
+    document.documentElement.lang = S.lang;
+    document.documentElement.dir = L().dir;
+    document.title = `Elite+ CRM — ${L().app}`;
+  }
+  function toggleLang() {
+    S.lang = S.lang === 'ar' ? 'en' : 'ar';
+    try { localStorage.setItem('crm-lang', S.lang); } catch { /* ignore */ }
+    applyLang();
+    if (!S.me) return renderLogin();
+    renderShell(); renderView();
+    if (S.open) renderDrawer();
+  }
+
+  // ---------------------------------------------------------------- auth
+  function renderLogin(err = '', isNotice = false) {
+    S.me = null; closeDrawer(); closeModal();
+    const t = L().login;
+    $('#app').innerHTML = `<main class="auth"><form class="auth__card" id="login" novalidate>
+      <img class="auth__logo" src="assets/img/logo-navy.svg" alt="Elite+ Wellness Clinics" width="180" height="54">
+      <h1>${esc(t.title)}</h1><p class="sub">${esc(L().app)} · ${esc(t.sub)}</p>
+      ${err ? `<div class="auth__err" role="alert">${esc(err)}</div>` : ''}
+      ${isNotice ? `<button class="btn btn--outline" type="button" id="logout2" style="width:100%">${esc(t.logout)}</button>` : `
+      <div class="field"><label for="em">${esc(t.email)}</label><input class="input ltr" id="em" type="email" autocomplete="username" required dir="ltr"></div>
+      <div class="field"><label for="pw">${esc(t.password)}</label><input class="input" id="pw" type="password" autocomplete="current-password" required dir="ltr"></div>
+      <button class="btn btn--primary" type="submit" style="width:100%">${esc(t.submit)}</button>`}
+      <button class="auth__lang" type="button" id="authLang">${esc(L().otherName)}</button>
+    </form></main>`;
+    $('#authLang').onclick = toggleLang;
+    if (isNotice) { $('#logout2').onclick = () => sb.auth.signOut(); return; }
+    $('#em').focus();
+    $('#login').onsubmit = async (e) => {
+      e.preventDefault();
+      const btn = $('#login button[type=submit]'); btn.disabled = true;
+      const { data, error } = await sb.auth.signInWithPassword({ email: $('#em').value.trim(), password: $('#pw').value });
+      btn.disabled = false;
+      if (error || !data.session) return renderLogin(/fetch|network/i.test(error?.message || '') ? L().errors.network : t.bad);
+      await afterLogin(data.session);
+    };
+  }
+
+  async function afterLogin(session) {
+    S.user = session.user;
+    const { data: me, error } = await sb.from('staff').select('*').eq('user_id', S.user.id).maybeSingle();
+    if (error || !me || !me.active) return renderLogin(L().login.notStaff, true);
+    S.me = me;
+    if (me.must_change_password) return renderPassword(true);
+    $('#app').innerHTML = '<div class="boot"><img src="assets/img/logo-mark.svg" alt="" width="56" height="56"></div>';
+    try { await loadAll(); } catch (e) { toast(await errText(e), true); }
+    renderShell(); renderView(); startTimers();
+  }
+
+  const pwOk = (p) => p.length >= 10 && /[A-Za-z]/.test(p) && /\d/.test(p);
+  function renderPassword(forced) {
+    const t = L().pw;
+    const body = `<form id="pwf" novalidate>
+      <div class="field"><label for="p1">${esc(t.new1)}</label><input class="input" id="p1" type="password" autocomplete="new-password" dir="ltr"></div>
+      <div class="field"><label for="p2">${esc(t.new2)}</label><input class="input" id="p2" type="password" autocomplete="new-password" dir="ltr"><span class="hint">${esc(t.rule)}</span></div>
+      <p class="form-err" id="pwerr" role="alert"></p>
+      <button class="btn btn--primary" type="submit" style="width:100%">${esc(t.save)}</button></form>`;
+    const submit = async (e) => {
+      e.preventDefault();
+      const p1 = $('#p1').value, p2 = $('#p2').value;
+      if (p1 !== p2) { $('#pwerr').textContent = t.mismatch; return; }
+      if (!pwOk(p1)) { $('#pwerr').textContent = t.weak; return; }
+      const { error } = await sb.auth.updateUser({ password: p1 });
+      if (error) { $('#pwerr').textContent = await errText(error); return; }
+      await sb.rpc('crm_password_changed');
+      toast(t.done);
+      if (forced) { const { data } = await sb.auth.getSession(); return afterLogin(data.session); }
+      closeModal();
+    };
+    if (forced) {
+      $('#app').innerHTML = `<main class="auth"><div class="auth__card"><img class="auth__logo" src="assets/img/logo-navy.svg" alt="Elite+" width="180" height="54"><h1>${esc(t.title)}</h1><p class="sub">${esc(t.sub)}</p>${body}</div></main>`;
+      $('#pwf').onsubmit = submit; $('#p1').focus();
+    } else {
+      openModal(`<div class="modal__h"><div><h2>${esc(t.change)}</h2></div></div><div class="modal__b">${body}</div>`);
+      $('#pwf').onsubmit = submit;
+    }
+  }
+
+  sb.auth.onAuthStateChange((event) => { if (event === 'SIGNED_OUT') { stopTimers(); renderLogin(); } });
+
+  // ---------------------------------------------------------------- data
+  async function loadAll() {
+    const since = new Date(Date.now() - 60 * DAY).toISOString();
+    const until = new Date(Date.now() + 400 * DAY).toISOString();
+    const res = await Promise.all([
+      sb.rpc('crm_staff_directory'),
+      sb.from('leads').select(LEAD_COLS).order('created_at', { ascending: false }).limit(3000),
+      sb.from('appointments').select('*').gte('starts_at', since).lte('starts_at', until).order('starts_at'),
+      sb.from('clinics').select('*').order('branch', { ascending: false }),
+      sb.from('clinic_hours').select('*'),
+      sb.from('clinic_closures').select('*').gte('day', new Date(Date.now() - 2 * DAY).toISOString().slice(0, 10)).order('day'),
+      sb.from('campaigns').select('*').order('created_at', { ascending: false }),
+      sb.from('campaign_report').select('*'),
+    ]);
+    const err = res.find((r) => r.error); if (err) throw err.error;
+    [S.staff, S.leads, S.appts, S.clinics, S.hours, S.closures, S.campaigns, S.report] = res.map((r) => r.data || []);
+    if (!S.cal.branch) S.cal.branch = S.me.branch || S.clinics[0]?.branch || 'turkey';
+    S.loaded = true;
+  }
+  async function refresh(opts = {}) {
+    try { await loadAll(); } catch (e) { if (!opts.quiet) toast(await errText(e), true); return; }
+    refreshBody(); updateBadges();
+    if (S.open && !opts.quiet) { await loadLeadDetail(); renderDrawer(); }
+  }
+
+  // ---------------------------------------------------------------- filtering
+  function visibleLeads({ includeIncomplete = S.f.incomplete } = {}) {
+    const q = S.f.q.trim().toLowerCase();
+    return S.leads.filter((l) =>
+      (includeIncomplete || (l.status !== 'partial' && l.status !== 'spam')) &&
+      (S.f.clinic === 'all' || l.branch === S.f.clinic) &&
+      (S.f.owner === 'all' || (S.f.owner === 'none' ? !l.assigned_to : l.assigned_to === S.f.owner)) &&
+      (!q || `${l.name} ${l.phone} ${l.email || ''}`.toLowerCase().includes(q)));
+  }
+
+  // ---------------------------------------------------------------- shell
+  const TABS = () => ['overview', 'clients', 'calendar', 'inbox', 'campaigns', 'requests', ...(isAdmin() ? ['team', 'settings'] : [])];
+  function renderShell() {
+    const t = L();
+    $('#app').innerHTML = `<header class="hdr"><div class="hdr__in">
+        <img class="hdr__logo" src="assets/img/logo-white.svg" alt="Elite+ Wellness Clinics" width="120" height="34">
+        <span class="hdr__tag">CRM</span>
+        <nav class="tabs" aria-label="${esc(t.app)}">${TABS().map((v) => `<button class="tab" data-view="${v}"${S.view === v ? ' aria-current="page"' : ''}>${esc(t.tabs[v])}${v === 'overview' ? '<span class="badge" id="badge-overview" hidden></span>' : ''}</button>`).join('')}</nav>
+        <div class="hdr__right">
+          <button class="hdr__lang" id="lang" title="${esc(t.otherName)}" aria-label="${esc(t.otherName)}">${esc(t.other)}</button>
+          <div class="user"><button class="user__btn" id="userBtn" aria-expanded="false"><span class="avatar">${esc(initials(S.me.full_name || S.me.email))}</span><span class="nm">${esc((S.me.full_name || S.me.email).split(' ')[0])}</span></button>
+            <div class="user__menu" id="userMenu" hidden><div class="who"><b>${esc(S.me.full_name || '')}</b><span class="muted">${esc(t.roles[S.me.role])} · ${esc(S.me.branch ? t.clinicShort[S.me.branch] : t.common.allClinics)}</span></div>
+              <button id="chpw">${esc(t.pw.change)}</button><button id="logout">${esc(t.login.logout)}</button></div></div>
+        </div></div></header>
+      <main class="main" id="main"></main>`;
+    $$('.tab').forEach((b) => { b.onclick = () => { S.view = b.dataset.view; $$('.tab').forEach((x) => (x === b ? x.setAttribute('aria-current', 'page') : x.removeAttribute('aria-current'))); renderView(); window.scrollTo(0, 0); }; });
+    $('#lang').onclick = toggleLang;
+    const ub = $('#userBtn'), um = $('#userMenu');
+    ub.onclick = (e) => { e.stopPropagation(); um.hidden = !um.hidden; ub.setAttribute('aria-expanded', String(!um.hidden)); };
+    document.addEventListener('click', () => { um.hidden = true; ub.setAttribute('aria-expanded', 'false'); });
+    $('#logout').onclick = () => sb.auth.signOut();
+    $('#chpw').onclick = () => renderPassword(false);
+    updateBadges();
+  }
+  function updateBadges() {
+    const b = $('#badge-overview'); if (!b) return;
+    const n = S.leads.filter((l) => slaInfo(l)?.over).length;
+    b.hidden = !n; b.textContent = n;
+  }
+
+  // Each view returns { head, tools, body }; tools persist while typing, only #vbody re-renders.
+  const VIEWS = {};
+  function renderView() {
+    const v = VIEWS[S.view] || VIEWS.overview;
+    const r = v();
+    $('#main').innerHTML = `<div class="vhead"><div><h2>${esc(r.title)}</h2>${r.sub ? `<p>${esc(r.sub)}</p>` : ''}</div>${r.actions ? `<div class="vhead__tools">${r.actions}</div>` : ''}</div>${r.tools || ''}<div id="vbody">${r.body()}</div>`;
+    S._body = r.body; S._bindBody = r.bindBody;
+    bindTools(); bindBody(); r.bindBody?.(); r.bind?.();
+  }
+  function refreshBody() { if (!S._body || !$('#vbody')) return; $('#vbody').innerHTML = S._body(); bindBody(); S._bindBody?.(); }
+
+  function toolsHTML({ stage = false, owner = true, incomplete = false } = {}) {
+    const t = L();
+    const owners = S.staff.filter((s) => s.active);
+    return `<div class="toolbar no-print">
+      <input class="input search" id="fq" type="search" placeholder="${esc(t.common.search)}" value="${esc(S.f.q)}" aria-label="${esc(t.common.search)}">
+      ${multiClinic() ? `<select class="select" id="fclinic" aria-label="${esc(t.lead.clinic)}"><option value="all">${esc(t.common.allClinics)}</option>${['turkey', 'egypt', 'unsure'].map((b) => `<option value="${b}"${S.f.clinic === b ? ' selected' : ''}>${esc(t.clinicShort[b])}</option>`).join('')}</select>` : ''}
+      ${stage ? `<select class="select" id="fstage" aria-label="${esc(t.requestsView.colStage)}"><option value="all">${esc(t.common.all)}</option>${STAGES.map((s) => `<option value="${s}"${S.f.stage === s ? ' selected' : ''}>${esc(t.stages[s])}</option>`).join('')}</select>` : ''}
+      ${owner ? `<select class="select" id="fowner" aria-label="${esc(t.lead.owner)}"><option value="all">${esc(t.lead.owner)}: ${esc(t.common.all)}</option><option value="none"${S.f.owner === 'none' ? ' selected' : ''}>${esc(t.common.unassigned)}</option>${owners.map((s) => `<option value="${s.user_id}"${S.f.owner === s.user_id ? ' selected' : ''}>${esc(s.full_name || s.email || '—')}${s.user_id === S.me.user_id ? ` (${esc(t.common.you)})` : ''}</option>`).join('')}</select>` : ''}
+      ${incomplete ? `<label class="chk"><input type="checkbox" id="finc"${S.f.incomplete ? ' checked' : ''}> ${esc(t.common.showIncomplete)}</label>` : ''}
+    </div>`;
+  }
+  function bindTools() {
+    const on = (id, ev, fn) => { const el = $(id); if (el) el.addEventListener(ev, fn); };
+    on('#fq', 'input', (e) => { S.f.q = e.target.value; refreshBody(); });
+    on('#fclinic', 'change', (e) => { S.f.clinic = e.target.value; refreshBody(); });
+    on('#fstage', 'change', (e) => { S.f.stage = e.target.value; refreshBody(); });
+    on('#fowner', 'change', (e) => { S.f.owner = e.target.value; refreshBody(); });
+    on('#finc', 'change', (e) => { S.f.incomplete = e.target.checked; refreshBody(); });
+  }
+  function bindBody() {
+    $$('#vbody [data-lead]').forEach((el) => { el.onclick = () => openLead(el.dataset.lead); });
+    $$('#vbody [data-appt]').forEach((el) => { el.onclick = (e) => { e.stopPropagation(); openAppt(el.dataset.appt); }; });
+  }
+
+  // ---------------------------------------------------------------- overview
+  VIEWS.overview = () => {
+    const t = L().overview;
+    return { title: t.title, sub: t.sub, tools: multiClinic() ? toolsHTML({ owner: false }) : '', body: () => {
+      const all = visibleLeads({ includeIncomplete: false });
+      const today0 = startOfLocalDay().getTime(), month0 = new Date(new Date().getFullYear(), new Date().getMonth(), 1).getTime();
+      const waiting = all.filter((l) => slaInfo(l)).sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at));
+      const overdue = waiting.filter((l) => slaInfo(l).over);
+      const mine = all.filter((l) => followDue(l) && (isAdmin() || l.assigned_to === S.me.user_id)).sort((a, b) => Date.parse(a.next_follow_up) - Date.parse(b.next_follow_up));
+      const todays = S.appts.filter((a) => ['scheduled', 'confirmed', 'completed'].includes(a.status) && (S.f.clinic === 'all' || a.branch === S.f.clinic) && tzYMD(new Date(a.starts_at), clinicTz(a.branch)) === tzYMD(new Date(), clinicTz(a.branch))).sort((a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at));
+      const bookedMonth = all.filter((l) => l.booked_at && Date.parse(l.booked_at) >= month0);
+      const revenue = bookedMonth.reduce((s, l) => s + Number(l.revenue ?? l.estimated_value ?? 0), 0);
+      const recent = all.filter((l) => Date.now() - Date.parse(l.created_at) < 30 * DAY);
+      const closed = recent.filter((l) => ['booked', 'lost'].includes(l.status));
+      const conv = closed.length ? Math.round((recent.filter((l) => l.status === 'booked').length / closed.length) * 100) : 0;
+      const kpi = (lab, num, sub = '', alert = false) => `<div class="kpi${alert ? ' kpi--alert' : ''}"><div class="lab">${esc(lab)}</div><div class="num tnum">${esc(num)}</div><div class="sub">${esc(sub)}</div></div>`;
+      const leadLi = (l, extra) => `<button class="li" data-lead="${l.id}"><span class="avatar">${esc(initials(l.name))}</span><span class="grow"><span class="t">${esc(l.name)} ${flag(l.country)}</span><span class="s">${esc(svcName(l.service))} · ${esc(L().clinicShort[l.branch])} · ${esc(staffName(l.assigned_to))}</span></span>${extra}</button>`;
+      const months90 = all.filter((l) => Date.now() - Date.parse(l.created_at) < 90 * DAY && l.status !== 'spam');
+      const fun = [['requests', months90.length, 'var(--s-new)'], ['contacted', months90.filter((l) => ['contacted', 'qualified', 'booked'].includes(l.status)).length, 'var(--s-contacted)'], ['qualified', months90.filter((l) => ['qualified', 'booked'].includes(l.status)).length, 'var(--s-qualified)'], ['booked', months90.filter((l) => l.status === 'booked').length, 'var(--s-booked)']];
+      const fmax = Math.max(1, fun[0][1]);
+      const bySrc = {}; months90.forEach((l) => { const k = l.attribution?.utm_source || l.source || 'direct'; bySrc[k] = (bySrc[k] || 0) + 1; });
+      const src = Object.entries(bySrc).sort((a, b) => b[1] - a[1]).slice(0, 7); const smax = Math.max(1, ...src.map((x) => x[1]));
+      const bar = (lbl, v, max, c) => `<div class="bar"><span class="lbl"><span class="dot" style="--c:${c}"></span>${esc(lbl)}</span><span class="track"><span class="fill" style="width:${Math.round((v / max) * 100)}%;--c:${c}"></span></span><span class="v tnum">${v}</span></div>`;
+      let team = '';
+      if (isAdmin()) {
+        const rows = S.staff.filter((s) => s.active).map((s) => {
+          const own = S.leads.filter((l) => l.assigned_to === s.user_id);
+          const resp = own.filter((l) => l.first_response_at && Date.now() - Date.parse(l.created_at) < 30 * DAY).map((l) => Date.parse(l.first_response_at) - Date.parse(l.created_at));
+          const avg = resp.length ? resp.reduce((a, b) => a + b, 0) / resp.length : null;
+          return `<tr><td><b>${esc(s.full_name || s.email || '—')}</b><div class="muted">${esc(L().roles[s.role])} · ${esc(s.branch ? L().clinicShort[s.branch] : L().common.allClinics)}</div></td><td class="num-cell">${own.filter((l) => OPEN.includes(l.status)).length}</td><td class="num-cell">${own.filter((l) => l.last_contact_at && Date.parse(l.last_contact_at) >= today0).length}</td><td class="num-cell">${own.filter((l) => l.booked_at && Date.parse(l.booked_at) >= month0).length}</td><td class="num-cell ${avg != null && avg > SLA * MIN ? 'bad' : avg != null ? 'good' : ''}">${avg == null ? '—' : esc(dur(avg))}</td></tr>`;
+        }).join('');
+        team = `<div class="panel mt"><h3>${esc(t.team)}</h3><div class="tablewrap" style="box-shadow:none"><table style="min-width:560px"><thead><tr><th>${esc(t.colStaff)}</th><th class="num-cell">${esc(t.colOpen)}</th><th class="num-cell">${esc(t.colContacted)}</th><th class="num-cell">${esc(t.colBooked)}</th><th class="num-cell">${esc(t.colResp)}</th></tr></thead><tbody>${rows || `<tr><td colspan="5" class="muted">${esc(L().common.none)}</td></tr>`}</tbody></table></div></div>`;
+      }
+      return `<div class="kpis">
+          ${kpi(t.newToday, all.filter((l) => Date.parse(l.created_at) >= today0).length)}
+          ${kpi(t.overdue, overdue.length, `${waiting.length} ${t.waiting}`, overdue.length > 0)}
+          ${kpi(t.followups, mine.length)}
+          ${kpi(t.apptsToday, todays.length)}
+          ${kpi(t.bookedMonth, bookedMonth.length)}
+          ${kpi(t.revenueMonth, money(revenue))}
+          ${kpi(t.conversion, conv + '%', t.conversionSub)}
+        </div>
+        <div class="grid grid--3">
+          <div class="panel"><h3>⏱ ${esc(t.respondNow)}<span class="ct">${waiting.length}</span></h3><div class="list">${waiting.slice(0, 8).map((l) => leadLi(l, slaChip(l))).join('') || `<p class="empty">${esc(t.emptyRespond)}</p>`}</div></div>
+          <div class="panel"><h3>↻ ${esc(t.myFollowups)}<span class="ct">${mine.length}</span></h3><div class="list">${mine.slice(0, 8).map((l) => leadLi(l, slaChip(l))).join('') || `<p class="empty">${esc(t.emptyFollow)}</p>`}</div></div>
+          <div class="panel"><h3>📅 ${esc(t.todayAppts)}<span class="ct">${todays.length}</span></h3><div class="list">${todays.map((a) => { const l = S.leads.find((x) => x.id === a.lead_id); const tz = clinicTz(a.branch); return `<button class="li" data-appt="${a.id}"><span class="grow"><span class="t"><span class="ltr tnum">${tzHM(new Date(a.starts_at), tz)}–${tzHM(new Date(a.ends_at), tz)}</span> · ${esc(l?.name || '—')}</span><span class="s">${esc(svcName(a.service || l?.service))} · ${esc(L().clinicShort[a.branch])}</span></span>${apptPill(a.status)}</button>`; }).join('') || `<p class="empty">${esc(t.emptyAppts)}</p>`}</div></div>
+        </div>
+        <div class="grid grid--2 mt">
+          <div class="panel"><h3>${esc(t.funnel)} <span class="ct">90d</span></h3><div class="bars">${fun.map(([k, v, c]) => bar(k === 'requests' ? t.requests : L().stages[k], v, fmax, c)).join('')}</div></div>
+          <div class="panel"><h3>${esc(t.sources)} <span class="ct">90d</span></h3><div class="bars">${src.map(([k, v]) => bar(L().sources[k] || L().channels[k] || k, v, smax, 'var(--orange)')).join('') || `<p class="empty">${esc(L().common.none)}</p>`}</div></div>
+        </div>${team}`;
+    } };
+  };
+
+  // ---------------------------------------------------------------- clients (board)
+  VIEWS.clients = () => {
+    const t = L().clientsView;
+    return { title: t.title, sub: t.sub, tools: toolsHTML({ incomplete: true }), body: () => {
+      const leads = visibleLeads();
+      const cols = (S.f.incomplete ? ['partial', ...BOARD] : BOARD);
+      return `<div class="board">${cols.map((st) => {
+        const ls = leads.filter((l) => l.status === st).sort((a, b) => (slaInfo(b)?.over ? 1 : 0) - (slaInfo(a)?.over ? 1 : 0) || Date.parse(b.created_at) - Date.parse(a.created_at));
+        return `<section class="col" aria-label="${esc(L().stages[st])}"><div class="col__h"><span class="dot" style="--c:${stageColor(st)}"></span>${esc(L().stages[st])}<span class="ct tnum">${ls.length}</span></div><div class="cards">${ls.slice(0, 150).map((l) => `<button class="card" data-lead="${l.id}" style="--c:${stageColor(st)}"><span class="top"><span class="nm">${esc(l.name)}</span><span>${flag(l.country)}</span></span><span class="sv">${esc(svcName(l.service))} · ${esc(L().clinicShort[l.branch])}</span><span class="meta">${slaChip(l)}${l.estimated_value ? `<span class="chip tnum">${esc(money(l.estimated_value))}</span>` : ''}<span class="own avatar" title="${esc(staffName(l.assigned_to))}">${esc(l.assigned_to ? initials(staffName(l.assigned_to)) : '–')}</span></span></button>`).join('') || '<p class="empty">—</p>'}</div></section>`;
+      }).join('')}</div>`;
+    } };
+  };
+
+  // ---------------------------------------------------------------- requests (table)
+  VIEWS.requests = () => {
+    const t = L().requestsView;
+    return { title: t.title, actions: isAdmin() ? `<button class="btn btn--ghost btn--sm" id="csv">${esc(L().common.export)}</button>` : '', tools: toolsHTML({ stage: true, incomplete: true }),
+      bind: () => { const b = $('#csv'); if (b) b.onclick = exportCSV; },
+      body: () => {
+        const leads = visibleLeads({ includeIncomplete: S.f.incomplete || ['partial', 'spam'].includes(S.f.stage) }).filter((l) => S.f.stage === 'all' || l.status === S.f.stage);
+        return `<p class="muted" style="margin:0 0 10px">${esc(t.count(leads.length))}</p><div class="tablewrap"><table><thead><tr><th>${esc(t.colPatient)}</th><th>${esc(t.colClinic)}</th><th>${esc(t.colService)}</th><th>${esc(t.colSource)}</th><th>${esc(t.colCampaign)}</th><th>${esc(t.colStage)}</th><th>${esc(t.colOwner)}</th><th>${esc(t.colFollow)}</th><th>${esc(t.colCreated)}</th></tr></thead><tbody>${leads.slice(0, 500).map((l) => `<tr data-lead="${l.id}"><td><b>${flag(l.country)} ${esc(l.name)}</b><div class="muted ltr tnum">${esc(l.phone)}</div></td><td>${esc(L().clinicShort[l.branch])}</td><td>${esc(svcName(l.service))}</td><td>${esc(L().sources[l.source] || l.source)}${l.attribution?.utm_source ? `<div class="muted ltr">${esc(l.attribution.utm_source)}</div>` : ''}</td><td>${esc(S.campaigns.find((c) => c.id === l.campaign_id)?.name || '—')}</td><td>${pill(l.status)}</td><td>${esc(staffName(l.assigned_to))}</td><td>${slaChip(l) || (l.next_follow_up ? esc(fmtDT(l.next_follow_up)) : '—')}</td><td class="muted">${esc(ago(l.created_at))}</td></tr>`).join('') || `<tr><td colspan="9" class="muted">${esc(L().common.none)}</td></tr>`}</tbody></table></div>`;
+      } };
+  };
+  function exportCSV() {
+    const leads = visibleLeads({ includeIncomplete: true }).filter((l) => S.f.stage === 'all' || l.status === S.f.stage);
+    const cols = ['created_at', 'name', 'phone', 'email', 'country', 'branch', 'service', 'source', 'utm_source', 'utm_campaign', 'campaign', 'status', 'owner', 'next_follow_up', 'booked_at', 'treatment_date', 'estimated_value', 'revenue', 'lost_reason'];
+    // Prefix cells that start with formula characters so spreadsheets do not execute them (CSV injection).
+    const cell = (v) => { let s = String(v ?? ''); if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; return '"' + s.replace(/"/g, '""') + '"'; };
+    const rows = leads.map((l) => [l.created_at, l.name, l.phone, l.email, l.country, l.branch, l.service, l.source, l.attribution?.utm_source, l.attribution?.utm_campaign, S.campaigns.find((c) => c.id === l.campaign_id)?.name, l.status, staffName(l.assigned_to), l.next_follow_up, l.booked_at, l.treatment_date, l.estimated_value, l.revenue, l.lost_reason].map(cell).join(','));
+    const blob = new Blob(['﻿' + [cols.join(','), ...rows].join('\r\n')], { type: 'text/csv;charset=utf-8' });
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `elite-crm-requests-${new Date().toISOString().slice(0, 10)}.csv`; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  }
+
+  // ---------------------------------------------------------------- calendar & availability
+  VIEWS.calendar = () => {
+    const t = L().calendar;
+    const branches = multiClinic() ? ['turkey', 'egypt'] : [S.me.branch];
+    if (!branches.includes(S.cal.branch)) S.cal.branch = branches[0];
+    const tz = clinicTz(S.cal.branch);
+    const today = tzYMD(new Date(), tz);
+    if (!S.cal.start) S.cal.start = mondayOf(today);
+    if (!S.cal.day) S.cal.day = today;
+    return { title: t.title, sub: t.sub,
+      tools: `<div class="toolbar no-print"><div class="cal-tools">
+          ${branches.length > 1 ? `<select class="select" id="calBranch">${branches.map((b) => `<option value="${b}"${S.cal.branch === b ? ' selected' : ''}>${esc(L().clinics[b])}</option>`).join('')}</select>` : `<b>${esc(L().clinics[branches[0]])}</b>`}
+          <button class="btn btn--ghost btn--sm" id="calPrev" aria-label="${esc(L().common.prev)}">${S.lang === 'ar' ? '→' : '←'}</button>
+          <button class="btn btn--ghost btn--sm" id="calToday">${esc(t.thisWeek)}</button>
+          <button class="btn btn--ghost btn--sm" id="calNext" aria-label="${esc(L().common.next)}">${S.lang === 'ar' ? '←' : '→'}</button>
+          <span class="cal-title" id="calTitle"></span><span class="muted">${esc(t.tzNote(tz))}</span></div></div>`,
+      bind: () => {
+        const b = $('#calBranch'); if (b) b.onchange = (e) => { S.cal.branch = e.target.value; S.cal.start = null; S.cal.day = null; renderView(); };
+        $('#calPrev').onclick = () => { S.cal.start = addDays(S.cal.start, -7); S.cal.day = S.cal.start; loadWeek(); };
+        $('#calNext').onclick = () => { S.cal.start = addDays(S.cal.start, 7); S.cal.day = S.cal.start; loadWeek(); };
+        $('#calToday').onclick = () => { S.cal.start = mondayOf(today); S.cal.day = today; loadWeek(); };
+        loadWeek();
+      },
+      body: () => calendarBody(),
+      bindBody: () => {
+        $$('#vbody [data-day]').forEach((el) => { el.onclick = () => { S.cal.day = el.dataset.day; refreshBody(); }; });
+        const p = $('#printDay'); if (p) p.onclick = () => window.print();
+        const s = $('#sendDay'); if (s) s.onclick = sendSchedule;
+      } };
+  };
+  async function loadWeek() {
+    const tt = $('#calTitle'); if (tt) tt.textContent = `${fmtDate(S.cal.start + 'T12:00:00Z', 'UTC')} – ${fmtDate(addDays(S.cal.start, 6) + 'T12:00:00Z', 'UTC')}`;
+    const { data, error } = await sb.rpc('crm_availability', { p_branch: S.cal.branch, p_from: S.cal.start, p_days: 7 });
+    if (error) { toast(await errText(error), true); S.cal.slots = []; } else S.cal.slots = data || [];
+    refreshBody();
+  }
+  function calendarBody() {
+    const t = L().calendar; const tz = clinicTz(S.cal.branch);
+    const days = Array.from({ length: 7 }, (_, i) => addDays(S.cal.start, i));
+    const today = tzYMD(new Date(), tz);
+    const map = new Map(); const times = new Set();
+    for (const s of S.cal.slots) { const d = tzYMD(new Date(s.slot_start), tz), hm = tzHM(new Date(s.slot_start), tz); map.set(d + '|' + hm, s); times.add(hm); }
+    const sortedTimes = [...times].sort();
+    const appts = S.appts.filter((a) => a.branch === S.cal.branch && a.status !== 'cancelled');
+    const apptAt = (d, hm) => appts.filter((a) => { const s = map.get(d + '|' + hm); return s && Date.parse(a.starts_at) >= Date.parse(s.slot_start) && Date.parse(a.starts_at) < Date.parse(s.slot_end); });
+    const grid = sortedTimes.length ? `<div class="cal"><table><thead><tr><th class="time"></th>${days.map((d) => `<th class="${d === today ? 'today' : ''}"><button data-day="${d}">${esc(fmtDate(d + 'T12:00:00Z', 'UTC'))}</button></th>`).join('')}</tr></thead><tbody>${sortedTimes.map((hm) => `<tr><td class="time ltr tnum">${hm}</td>${days.map((d) => {
+      const s = map.get(d + '|' + hm);
+      if (!s) return `<td class="closed${d === S.cal.day ? ' sel-day' : ''}" aria-label="${esc(t.closed)}"></td>`;
+      const free = s.capacity - s.booked; const past = Date.parse(s.slot_end) <= Date.now();
+      const cls = past ? 'past' : free <= 0 ? 'full' : s.booked > 0 ? 'partly' : 'free';
+      const here = apptAt(d, hm);
+      return `<td class="${cls}${d === S.cal.day ? ' sel-day' : ''}">${here.map((a) => { const l = S.leads.find((x) => x.id === a.lead_id); return `<button class="ap" data-appt="${a.id}" style="--c:${APPT_COLOR[a.status]}" title="${esc(l?.name || '')}">${esc((l?.name || '—').split(' ')[0])} · ${esc(svcName(a.service || l?.service))}</button>`; }).join('')}${past ? '' : `<span class="cap tnum">${free > 0 ? esc(L().outcome.free(free)) : esc(t.full)}</span>`}</td>`;
+    }).join('')}</tr>`).join('')}</tbody></table></div>` : `<div class="panel"><p class="empty">${esc(t.closed)}</p></div>`;
+    const dayAppts = S.appts.filter((a) => a.branch === S.cal.branch && a.status !== 'cancelled' && tzYMD(new Date(a.starts_at), tz) === S.cal.day).sort((a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at));
+    return `${grid}
+      <div class="legend no-print"><span><i style="background:color-mix(in srgb,var(--good) 12%,#fff)"></i>${esc(t.free)}</span><span><i style="background:color-mix(in srgb,var(--warn) 16%,#fff)"></i>${esc(t.partly)}</span><span><i style="background:color-mix(in srgb,var(--bad) 14%,#fff)"></i>${esc(t.full)}</span><span><i style="background:#EEEBE7"></i>${esc(t.closed)}</span></div>
+      <div class="panel mt agenda"><div class="print-only"><img src="assets/img/logo-navy.svg" alt="Elite+" height="40"></div>
+        <h3>${esc(t.agenda)} — ${esc(L().clinics[S.cal.branch])} · ${esc(fmtLongDay(S.cal.day))}<span class="ct">${esc(t.count(dayAppts.length))}</span></h3>
+        <div class="list">${dayAppts.map((a) => { const l = S.leads.find((x) => x.id === a.lead_id); return `<button class="li" data-appt="${a.id}"><span class="time ltr tnum">${tzHM(new Date(a.starts_at), tz)}–${tzHM(new Date(a.ends_at), tz)}</span><span class="grow"><span class="t">${esc(l?.name || '—')} ${flag(l?.country)}</span><span class="s">${esc(svcName(a.service || l?.service))} · ${esc(staffName(l?.assigned_to))}</span></span>${apptPill(a.status)}</button>`; }).join('') || `<p class="empty">${esc(t.emptyDay)}</p>`}</div>
+        <div class="toolbar no-print" style="margin:14px 0 0"><button class="btn btn--ghost btn--sm" id="printDay">${esc(L().common.print)}</button>${isAdmin() ? `<button class="btn btn--navy btn--sm" id="sendDay">${esc(t.send)}</button>` : ''}</div>
+      </div>`;
+  }
+  async function sendSchedule() {
+    const b = $('#sendDay'); b.disabled = true;
+    const { data, error } = await sb.functions.invoke('crm-daily', { body: { action: 'daily', branch: S.cal.branch, day: S.cal.day } });
+    b.disabled = false;
+    if (error) return toast(await errText(error), true);
+    toast(data?.sent ? L().calendar.sent : L().calendar.notConfigured, !data?.sent);
+  }
+
+  // ---------------------------------------------------------------- inbox (channels to connect)
+  VIEWS.inbox = () => {
+    const t = L().inbox;
+    return { title: t.title, sub: t.sub, body: () => `<div class="panel soon"><div class="soon__icon">💬</div><h3 style="justify-content:center">${esc(t.soonTitle)}</h3><p>${esc(t.soon)}</p><div class="steps">${t.steps.map((s, i) => `<span>${i + 1}. ${esc(s)}</span>`).join('')}</div></div>` };
+  };
+
+  // ---------------------------------------------------------------- ad campaigns
+  VIEWS.campaigns = () => {
+    const t = L().campaignsView;
+    return { title: t.title, sub: t.sub, actions: isAdmin() ? `<button class="btn btn--primary btn--sm" id="newCamp">+ ${esc(t.add)}</button>` : '',
+      bind: () => { const b = $('#newCamp'); if (b) b.onclick = () => openCampaign(null); },
+      body: () => {
+        const rows = S.report.slice().sort((a, b) => b.leads - a.leads);
+        const tot = rows.reduce((s, r) => ({ spend: s.spend + Number(r.spend), leads: s.leads + r.leads, booked: s.booked + r.booked, revenue: s.revenue + Number(r.revenue) }), { spend: 0, leads: 0, booked: 0, revenue: 0 });
+        const organic = S.leads.filter((l) => !l.campaign_id && !['partial', 'spam'].includes(l.status));
+        const kpi = (lab, num) => `<div class="kpi"><div class="lab">${esc(lab)}</div><div class="num tnum">${esc(num)}</div></div>`;
+        const roas = (rev, spend) => (spend > 0 ? (rev / spend).toFixed(1) + '×' : '—');
+        return `<div class="kpis">${kpi(t.spend, money(tot.spend))}${kpi(t.leads, tot.leads)}${kpi(t.booked, tot.booked)}${kpi(t.cpl, tot.leads ? money(tot.spend / tot.leads) : '—')}${kpi(t.cpb, tot.booked ? money(tot.spend / tot.booked) : '—')}${kpi(t.revenue, money(tot.revenue))}${kpi(t.roas, roas(tot.revenue, tot.spend))}</div>
+          <div class="tablewrap"><table><thead><tr><th>${esc(t.name)}</th><th>${esc(t.channel)}</th><th class="num-cell">${esc(t.spend)}</th><th class="num-cell">${esc(t.leads)}</th><th class="num-cell">${esc(t.qualified)}</th><th class="num-cell">${esc(t.booked)}</th><th class="num-cell">${esc(t.cpl)}</th><th class="num-cell">${esc(t.cpb)}</th><th class="num-cell">${esc(t.revenue)}</th><th class="num-cell">${esc(t.roas)}</th></tr></thead><tbody>
+          ${rows.map((r) => { const ro = Number(r.spend) > 0 ? Number(r.revenue) / Number(r.spend) : null; return `<tr${isAdmin() ? ` data-camp="${r.id}"` : ''}><td><b>${esc(r.name)}</b>${r.active ? '' : ` <span class="chip">${esc(L().teamView.inactive)}</span>`}<div class="muted ltr">${esc(r.utm_campaign || '')}</div></td><td>${esc(L().channels[r.channel] || r.channel)}</td><td class="num-cell">${esc(money(r.spend, r.currency))}</td><td class="num-cell">${r.leads}</td><td class="num-cell">${r.qualified}</td><td class="num-cell"><b>${r.booked}</b></td><td class="num-cell">${r.leads ? esc(money(r.spend / r.leads, r.currency)) : '—'}</td><td class="num-cell">${r.booked ? esc(money(r.spend / r.booked, r.currency)) : '—'}</td><td class="num-cell">${Number(r.revenue) ? esc(money(r.revenue, r.currency)) : '—'}</td><td class="num-cell ${ro == null ? '' : ro >= 1 ? 'good' : 'bad'}">${ro == null ? '—' : ro.toFixed(1) + '×'}</td></tr>`; }).join('')}
+          <tr><td><b>${esc(t.noCampaign)}</b></td><td>${esc(t.organic)}</td><td class="num-cell">—</td><td class="num-cell">${organic.length}</td><td class="num-cell">${organic.filter((l) => ['qualified', 'booked'].includes(l.status)).length}</td><td class="num-cell"><b>${organic.filter((l) => l.status === 'booked').length}</b></td><td class="num-cell">—</td><td class="num-cell">—</td><td class="num-cell">${esc(money(organic.filter((l) => l.status === 'booked').reduce((s, l) => s + Number(l.revenue || 0), 0)))}</td><td class="num-cell">—</td></tr>
+          </tbody></table></div>${rows.length ? '' : `<p class="empty">${esc(t.empty)}</p>`}`;
+      },
+      bindBody: () => { $$('#vbody [data-camp]').forEach((el) => { el.onclick = () => openCampaign(S.campaigns.find((c) => c.id === el.dataset.camp)); }); } };
+  };
+  function openCampaign(c) {
+    const t = L().campaignsView;
+    const v = c || { name: '', channel: 'instagram', utm_campaign: '', branch: '', starts_on: '', ends_on: '', spend: 0, currency: C.currency, active: true, notes: '' };
+    const link = (code, ch, lang) => `${C.siteUrl}/${lang}/?utm_source=${encodeURIComponent(ch)}&utm_medium=paid&utm_campaign=${encodeURIComponent(code)}`;
+    openModal(`<div class="modal__h"><div><h2>${esc(c ? c.name : t.add)}</h2></div></div>
+      <form class="modal__b" id="campf" novalidate>
+        <div class="field"><label for="cn">${esc(t.name)}</label><input class="input" id="cn" value="${esc(v.name)}" maxlength="120" required></div>
+        <div class="row2"><div class="field"><label for="cch">${esc(t.channel)}</label><select class="select" id="cch">${Object.keys(L().channels).map((k) => `<option value="${k}"${v.channel === k ? ' selected' : ''}>${esc(L().channels[k])}</option>`).join('')}</select></div>
+          <div class="field"><label for="cbr">${esc(L().lead.clinic)}</label><select class="select" id="cbr"><option value="">${esc(L().common.allClinics)}</option>${['turkey', 'egypt'].map((b) => `<option value="${b}"${v.branch === b ? ' selected' : ''}>${esc(L().clinicShort[b])}</option>`).join('')}</select></div></div>
+        <div class="field"><label for="ccode">${esc(t.code)}</label><input class="input ltr" id="ccode" dir="ltr" value="${esc(v.utm_campaign || '')}" pattern="[A-Za-z0-9._-]{1,80}"><span class="hint">${esc(t.codeHint)}</span></div>
+        <div class="row2"><div class="field"><label for="cs">${esc(t.start)}</label><input class="input" id="cs" type="date" value="${esc(v.starts_on || '')}"></div><div class="field"><label for="ce">${esc(t.end)}</label><input class="input" id="ce" type="date" value="${esc(v.ends_on || '')}"></div></div>
+        <div class="row2"><div class="field"><label for="csp">${esc(t.spend)}</label><input class="input tnum" id="csp" type="number" min="0" step="1" value="${esc(v.spend)}"></div><div class="field"><label for="ccur">${esc(t.currency)}</label><select class="select" id="ccur">${['EUR', 'USD', 'TRY', 'EGP', 'GBP', 'SAR', 'AED'].map((k) => `<option${v.currency === k ? ' selected' : ''}>${k}</option>`).join('')}</select></div></div>
+        <label class="chk"><input type="checkbox" id="cact"${v.active ? ' checked' : ''}> ${esc(t.active)}</label>
+        <div class="field mt"><label for="cno">${esc(t.notes)}</label><textarea class="textarea" id="cno" maxlength="2000">${esc(v.notes || '')}</textarea></div>
+        <div class="field" id="linkbox"></div>
+        <p class="form-err" id="cerr" role="alert"></p>
+      </form>
+      <div class="modal__f">${c ? `<button class="btn btn--danger btn--sm spacer" id="cdel" type="button">${esc(L().common.delete)}</button>` : '<span class="spacer"></span>'}<button class="btn btn--ghost" type="button" data-close>${esc(L().common.cancel)}</button><button class="btn btn--primary" type="submit" form="campf">${esc(L().common.save)}</button></div>`);
+    const showLink = () => {
+      const code = $('#ccode').value.trim(); const ch = $('#cch').value;
+      $('#linkbox').innerHTML = code && /^[A-Za-z0-9._-]{1,80}$/.test(code) ? `<span class="k">${esc(t.link)}</span>${['ar', 'en'].map((lg) => `<div class="row2" style="grid-template-columns:1fr auto;align-items:center"><input class="input ltr" dir="ltr" readonly value="${esc(link(code, ch, lg))}"><button class="btn btn--ghost btn--sm" type="button" data-copy="${esc(link(code, ch, lg))}">${esc(L().common.copy)} ${lg.toUpperCase()}</button></div>`).join('')}<span class="hint">${esc(t.linkHint)}</span>` : '';
+      $$('#linkbox [data-copy]').forEach((b) => { b.onclick = () => navigator.clipboard?.writeText(b.dataset.copy).then(() => toast(L().common.copied)); });
+    };
+    $('#ccode').oninput = showLink; $('#cch').onchange = showLink; showLink();
+    $('#campf').onsubmit = async (e) => {
+      e.preventDefault();
+      const row = { name: $('#cn').value.trim(), channel: $('#cch').value, branch: $('#cbr').value || null, utm_campaign: $('#ccode').value.trim() || null, starts_on: $('#cs').value || null, ends_on: $('#ce').value || null, spend: Number($('#csp').value || 0), currency: $('#ccur').value, active: $('#cact').checked, notes: $('#cno').value.trim() || null };
+      if (row.name.length < 2) { $('#cerr').textContent = L().errors.BAD_NAME; return; }
+      if (row.utm_campaign && !/^[A-Za-z0-9._-]{1,80}$/.test(row.utm_campaign)) { $('#cerr').textContent = t.codeHint; return; }
+      const q = c ? sb.from('campaigns').update(row).eq('id', c.id) : sb.from('campaigns').insert(row);
+      const { error } = await q;
+      if (error) { $('#cerr').textContent = await errText(error); return; }
+      closeModal(); toast(L().common.saved); refresh();
+    };
+    const del = $('#cdel'); if (del) del.onclick = async () => { const { error } = await sb.from('campaigns').delete().eq('id', c.id); if (error) return toast(await errText(error), true); closeModal(); refresh(); };
+  }
+
+  // ---------------------------------------------------------------- team (admin)
+  VIEWS.team = () => {
+    const t = L().teamView;
+    return { title: t.title, sub: t.sub, actions: `<button class="btn btn--primary btn--sm" id="newStaff">+ ${esc(t.add)}</button>`,
+      bind: () => { $('#newStaff').onclick = () => openStaff(null); },
+      body: () => `<div class="tablewrap"><table><thead><tr><th>${esc(t.name)}</th><th>${esc(t.email)}</th><th>${esc(t.role)}</th><th>${esc(t.branch)}</th><th>${esc(t.active)}</th></tr></thead><tbody>${S.staff.map((s) => `<tr data-staff="${s.user_id}"><td><span class="avatar">${esc(initials(s.full_name || s.email))}</span> <b>${esc(s.full_name || '—')}</b>${s.user_id === S.me.user_id ? ` <span class="chip">${esc(L().common.you)}</span>` : ''}</td><td class="ltr">${esc(s.email || '')}</td><td>${esc(L().roles[s.role])}</td><td>${esc(s.branch ? L().clinicShort[s.branch] : t.allBranches)}</td><td>${s.active ? `<span class="good">${esc(t.active)}</span>` : `<span class="bad">${esc(t.inactive)}</span>`}</td></tr>`).join('')}</tbody></table></div>`,
+      bindBody: () => { $$('#vbody [data-staff]').forEach((el) => { el.onclick = () => openStaff(S.staff.find((s) => s.user_id === el.dataset.staff)); }); } };
+  };
+  async function adminCall(body) {
+    const { data, error } = await sb.functions.invoke('crm-admin', { body });
+    if (error) throw error;
+    return data;
+  }
+  function showTempPassword(pw, title) {
+    const t = L().teamView;
+    openModal(`<div class="modal__h"><div><h2>${esc(title)}</h2><p>${esc(t.tempTitle)}</p></div></div><div class="modal__b"><p>${esc(t.tempSub)}</p><div class="temp-pw" id="tpw">${esc(pw)}</div></div><div class="modal__f"><button class="btn btn--ghost" id="tcopy" type="button">${esc(L().common.copy)}</button><button class="btn btn--primary" type="button" data-close>${esc(L().common.close)}</button></div>`);
+    $('#tcopy').onclick = () => navigator.clipboard?.writeText(pw).then(() => toast(L().common.copied));
+  }
+  function openStaff(s) {
+    const t = L().teamView; const self = s && s.user_id === S.me.user_id;
+    openModal(`<div class="modal__h"><div><h2>${esc(s ? (s.full_name || s.email) : t.add)}</h2></div></div>
+      <form class="modal__b" id="stf" novalidate>
+        <div class="field"><label for="sn">${esc(t.name)}</label><input class="input" id="sn" value="${esc(s?.full_name || '')}" maxlength="80"></div>
+        ${s ? '' : `<div class="field"><label for="se">${esc(t.email)}</label><input class="input ltr" id="se" type="email" dir="ltr" autocomplete="off"></div>`}
+        <div class="row2"><div class="field"><label for="sr">${esc(t.role)}</label><select class="select" id="sr"${self ? ' disabled' : ''}>${['coordinator', 'admin'].map((r) => `<option value="${r}"${(s?.role || 'coordinator') === r ? ' selected' : ''}>${esc(L().roles[r])}</option>`).join('')}</select></div>
+          <div class="field"><label for="sbr">${esc(t.branch)}</label><select class="select" id="sbr"><option value="">${esc(t.allBranches)}</option>${['turkey', 'egypt'].map((b) => `<option value="${b}"${s?.branch === b ? ' selected' : ''}>${esc(L().clinicShort[b])}</option>`).join('')}</select></div></div>
+        ${s ? '' : `<div class="field"><label for="sph">${esc(t.phone)}</label><input class="input ltr" id="sph" dir="ltr" placeholder="+90…"></div>`}
+        <p class="form-err" id="serr" role="alert"></p>
+      </form>
+      <div class="modal__f">${s && !self ? `<button class="btn btn--danger btn--sm" type="button" id="sact">${esc(s.active ? t.deactivate : t.activate)}</button><button class="btn btn--ghost btn--sm spacer" type="button" id="sreset">${esc(t.reset)}</button>` : '<span class="spacer"></span>'}<button class="btn btn--ghost" type="button" data-close>${esc(L().common.cancel)}</button><button class="btn btn--primary" type="submit" form="stf">${esc(L().common.save)}</button></div>`);
+    $('#stf').onsubmit = async (e) => {
+      e.preventDefault();
+      try {
+        if (s) {
+          await adminCall({ action: 'update', user_id: s.user_id, full_name: $('#sn').value.trim(), ...(self ? {} : { role: $('#sr').value }), branch: $('#sbr').value || null });
+          closeModal(); toast(L().common.saved); refresh();
+        } else {
+          const r = await adminCall({ action: 'create', email: $('#se').value.trim(), full_name: $('#sn').value.trim(), role: $('#sr').value, branch: $('#sbr').value || null, phone: $('#sph').value.trim() || null });
+          await refresh(); showTempPassword(r.temp_password, t.created);
+        }
+      } catch (err) { $('#serr').textContent = await errText(err); }
+    };
+    const act = $('#sact'); if (act) act.onclick = async () => { try { await adminCall({ action: 'update', user_id: s.user_id, active: !s.active }); closeModal(); refresh(); } catch (err) { $('#serr').textContent = await errText(err); } };
+    const rs = $('#sreset'); if (rs) rs.onclick = async () => { try { const r = await adminCall({ action: 'reset_password', user_id: s.user_id }); showTempPassword(r.temp_password, s.full_name || s.email); } catch (err) { $('#serr').textContent = await errText(err); } };
+  }
+
+  // ---------------------------------------------------------------- settings (admin)
+  VIEWS.settings = () => {
+    const t = L().settingsView;
+    return { title: t.title, sub: t.sub, body: () => `<div class="grid grid--2">${S.clinics.map((c) => {
+      const hrs = (wd) => S.hours.find((h) => h.branch === c.branch && h.weekday === wd);
+      const closures = S.closures.filter((x) => x.branch === c.branch);
+      return `<form class="panel" data-clinic="${c.branch}"><h3>${esc(S.lang === 'ar' ? c.name_ar : c.name_en)}<span class="ct ltr">${esc(c.timezone)}</span></h3>
+        <div class="row2"><div class="field"><label>${esc(t.slot)}</label><select class="select" name="slot">${[15, 30, 45, 60, 90, 120].map((m) => `<option${c.slot_minutes === m ? ' selected' : ''}>${m}</option>`).join('')}</select></div><div class="field"><label>${esc(t.capacity)}</label><input class="input tnum" name="capacity" type="number" min="1" max="20" value="${c.capacity}"></div></div>
+        <div class="sec-t">${esc(t.hours)}</div>
+        <table class="hours"><tbody>${[1, 2, 3, 4, 5, 6, 0].map((wd) => { const h = hrs(wd); return `<tr><td><label class="chk"><input type="checkbox" name="open-${wd}"${h ? ' checked' : ''}> ${esc(L().weekdays[wd])}</label></td><td><input class="input ltr tnum" type="time" name="opens-${wd}" value="${h ? h.opens.slice(0, 5) : '09:00'}" aria-label="${esc(t.opens)}"></td><td><input class="input ltr tnum" type="time" name="closes-${wd}" value="${h ? h.closes.slice(0, 5) : '18:00'}" aria-label="${esc(t.closes)}"></td></tr>`; }).join('')}</tbody></table>
+        <div class="toolbar" style="margin:12px 0 18px"><button class="btn btn--primary btn--sm" type="submit">${esc(L().common.save)}</button></div>
+        <div class="sec-t">${esc(t.closures)}</div>
+        <div class="list">${closures.map((x) => `<div class="li"><span class="grow"><span class="t">${esc(fmtLongDay(x.day))}</span><span class="s">${esc(x.reason || '')}</span></span><button class="btn btn--danger btn--sm" type="button" data-del-closure="${x.id}">${esc(L().common.delete)}</button></div>`).join('') || `<p class="empty">${esc(t.noClosures)}</p>`}</div>
+        <div class="row2 mt" style="grid-template-columns:auto 1fr auto;align-items:end"><input class="input" type="date" name="cday" aria-label="${esc(t.addClosure)}"><input class="input" name="creason" placeholder="${esc(t.reason)}" maxlength="200"><button class="btn btn--ghost btn--sm" type="button" data-add-closure>${esc(t.addClosure)}</button></div>
+      </form>`;
+    }).join('')}</div>`,
+    bindBody: () => {
+      $$('#vbody form[data-clinic]').forEach((f) => {
+        const branch = f.dataset.clinic;
+        f.onsubmit = async (e) => {
+          e.preventDefault();
+          const fd = new FormData(f);
+          const { error: e1 } = await sb.from('clinics').update({ slot_minutes: Number(fd.get('slot')), capacity: Math.max(1, Math.min(20, Number(fd.get('capacity')))) }).eq('branch', branch);
+          if (e1) return toast(await errText(e1), true);
+          const up = [], del = [];
+          for (const wd of [0, 1, 2, 3, 4, 5, 6]) {
+            if (fd.get('open-' + wd)) {
+              const o = fd.get('opens-' + wd), c = fd.get('closes-' + wd);
+              if (!o || !c || c <= o) return toast(L().errors.generic, true);
+              up.push({ branch, weekday: wd, opens: o, closes: c });
+            } else del.push(wd);
+          }
+          const r1 = up.length ? await sb.from('clinic_hours').upsert(up, { onConflict: 'branch,weekday' }) : { error: null };
+          const r2 = del.length ? await sb.from('clinic_hours').delete().eq('branch', branch).in('weekday', del) : { error: null };
+          if (r1.error || r2.error) return toast(await errText(r1.error || r2.error), true);
+          toast(L().common.saved); refresh();
+        };
+        $$('[data-del-closure]', f).forEach((b) => { b.onclick = async () => { const { error } = await sb.from('clinic_closures').delete().eq('id', b.dataset.delClosure); if (error) return toast(await errText(error), true); refresh(); }; });
+        $('[data-add-closure]', f).onclick = async () => {
+          const day = f.elements.cday.value; if (!day) return;
+          const { error } = await sb.from('clinic_closures').insert({ branch, day, reason: f.elements.creason.value.trim() || null });
+          if (error) return toast(await errText(error), true);
+          refresh();
+        };
+      });
+    } };
+  };
+
+  // ---------------------------------------------------------------- lead drawer
+  async function openLead(id) {
+    S.open = id; S.events = []; S.photos = [];
+    renderDrawer(true);
+    await loadLeadDetail();
+    if (S.open === id) renderDrawer();
+  }
+  async function loadLeadDetail() {
+    const l = S.leads.find((x) => x.id === S.open); if (!l) return;
+    const { data: ev } = await sb.from('lead_events').select('*').eq('lead_id', l.id).order('created_at', { ascending: false }).limit(200);
+    S.events = ev || [];
+    const paths = (l.photo_paths || []).filter(Boolean);
+    if (paths.length) {
+      const { data } = await sb.storage.from('lead-photos').createSignedUrls(paths, 600);
+      S.photos = (data || []).filter((x) => x.signedUrl).map((x) => x.signedUrl);
+    }
+  }
+  function closeDrawer() {
+    S.open = null;
+    const d = $('#drawer'), s = $('#scrim');
+    if (d) { d.classList.remove('open'); setTimeout(() => d.remove(), 280); }
+    if (s) { s.classList.remove('open'); setTimeout(() => s.remove(), 220); }
+  }
+  function renderDrawer(loading = false) {
+    const l = S.leads.find((x) => x.id === S.open); if (!l) return closeDrawer();
+    const t = L().lead;
+    let d = $('#drawer'), s = $('#scrim');
+    if (!d) {
+      s = document.createElement('div'); s.className = 'scrim'; s.id = 'scrim'; s.onclick = closeDrawer; document.body.appendChild(s);
+      d = document.createElement('aside'); d.className = 'drawer'; d.id = 'drawer'; d.setAttribute('role', 'dialog'); d.setAttribute('aria-modal', 'true'); document.body.appendChild(d);
+      requestAnimationFrame(() => { s.classList.add('open'); d.classList.add('open'); });
+    }
+    const appts = S.appts.filter((a) => a.lead_id === l.id).sort((a, b) => Date.parse(b.starts_at) - Date.parse(a.starts_at));
+    const sla = slaInfo(l);
+    const camp = S.campaigns.find((c) => c.id === l.campaign_id);
+    const canAssign = S.staff.filter((x) => x.active && (x.role === 'admin' || !x.branch || x.branch === l.branch || l.branch === 'unsure'));
+    const ans = Object.entries(l.answers || {}).map(([k, v]) => `<dt>${esc(L().answers[k] || k.replace(/^q_/, '').replace(/_/g, ' '))}</dt><dd>${esc(L().answers[v] || (typeof v === 'string' ? v.replace(/^norwood-/, 'Norwood ').replace(/^ludwig-/, 'Ludwig ') : JSON.stringify(v)))}</dd>`).join('');
+    const phoneDigits = (l.phone || '').replace(/[^\d]/g, '');
+    d.innerHTML = `<div class="dr__h"><div class="dr__top"><div><div class="dr__nm">${flag(l.country)} ${esc(l.name)}</div><div class="dr__sub">${esc(svcName(l.service))} · ${esc(L().clinics[l.branch])}</div></div><button class="dr__x" id="drx" aria-label="${esc(L().common.close)}">✕</button></div>
+        <div class="dr__actions"><a class="btn btn--primary btn--sm" id="callBtn" href="tel:${esc(l.phone)}">${ICON.phone}${esc(t.call)}</a><a class="btn btn--wa btn--sm" href="https://wa.me/${esc(phoneDigits)}" target="_blank" rel="noopener noreferrer">${ICON.wa}${esc(t.whatsapp)}</a><button class="btn btn--outline btn--sm" id="logBtn">${ICON.log}${esc(t.logOutcome)}</button></div></div>
+      <div class="dr__b">
+        <div class="stages" aria-label="${esc(L().requestsView.colStage)}">${['new', 'contacted', 'qualified', 'booked', 'lost'].map((st) => `<span class="stage" style="--c:${stageColor(st)}"${l.status === st ? ' aria-current="step"' : ''}>${esc(L().stages[st])}</span>`).join('')}${l.status === 'partial' ? `<span class="stage" style="--c:var(--s-partial)" aria-current="step">${esc(L().stages.partial)}</span>` : ''}</div>
+        ${sla ? `<div><span class="sla sla--${sla.cls}">⏱ ${esc(t.sla)}: ${esc(sla.txt)}</span></div>` : ''}
+        <div class="panel"><div class="dl">
+          <div><div class="k">${esc(t.phone)}</div><div class="v ltr tnum">${esc(l.phone)}</div></div>
+          <div><div class="k">${esc(t.email)}</div><div class="v ltr">${esc(l.email || '—')}</div></div>
+          <div><div class="k">${esc(t.country)}</div><div class="v">${flag(l.country)} ${esc(l.country || '—')} · ${esc((l.lang || '').toUpperCase())}</div></div>
+          <div><div class="k">${esc(t.month)}</div><div class="v ltr">${esc(l.preferred_month || '—')}</div></div>
+          <div><div class="k">${esc(t.age)} / ${esc(t.gender)}</div><div class="v">${esc(l.age_range || '—')} · ${esc(l.gender ? t[l.gender] || l.gender : '—')}</div></div>
+          <div><div class="k">${esc(t.value)}</div><div class="v tnum">${esc(money(l.estimated_value))}</div></div>
+          <div><div class="k">${esc(t.followUp)}</div><div class="v">${l.next_follow_up ? esc(fmtDT(l.next_follow_up)) : '—'}</div></div>
+          <div><div class="k">${esc(t.attempts)} · ${esc(t.firstResponse)}</div><div class="v">${l.contact_attempts || 0} · ${l.first_response_at ? esc(dur(Date.parse(l.first_response_at) - Date.parse(l.created_at))) : esc(t.notYet)}</div></div>
+          <div><div class="k">${esc(t.source)}</div><div class="v">${esc(L().sources[l.source] || l.source)}${l.attribution?.utm_source ? ` · <span class="ltr">${esc(l.attribution.utm_source)}/${esc(l.attribution.utm_campaign || '')}</span>` : ''}</div></div>
+          <div><div class="k">${esc(t.created)}</div><div class="v">${esc(fmtDT(l.created_at))}</div></div>
+          <div><div class="k">${esc(t.consent)}</div><div class="v ${l.consent_given ? 'good' : 'muted'}">${l.consent_given ? '✓ ' + esc(t.consentOk) + (l.consent_version ? ` (${esc(l.consent_version)})` : '') : esc(t.consentNo)}</div></div>
+          ${l.lost_reason ? `<div><div class="k">${esc(t.lostReason)}</div><div class="v">${esc(L().lostReasons[l.lost_reason] || l.lost_reason)}</div></div>` : ''}
+        </div>
+        <div class="row2 mt"><div class="field" style="margin:0"><label for="own">${esc(t.owner)}</label><select class="select" id="own"><option value="">${esc(L().common.unassigned)}</option>${canAssign.map((x) => `<option value="${x.user_id}"${l.assigned_to === x.user_id ? ' selected' : ''}>${esc(x.full_name || x.email || '—')}</option>`).join('')}</select></div>
+          <div class="field" style="margin:0"><label for="camp">${esc(t.campaign)}</label><select class="select" id="camp"><option value="">${esc(t.noCampaign)}</option>${S.campaigns.map((c) => `<option value="${c.id}"${l.campaign_id === c.id ? ' selected' : ''}>${esc(c.name)}</option>`).join('')}</select></div></div></div>
+        <div class="panel"><div class="sec-t">📅 ${esc(t.appointments)}</div>${appts.map((a) => { const tz = clinicTz(a.branch); return `<button class="appt-row" data-appt="${a.id}"><span class="grow"><b>${esc(fmtDate(a.starts_at, tz))}</b> · <span class="ltr tnum">${tzHM(new Date(a.starts_at), tz)}–${tzHM(new Date(a.ends_at), tz)}</span><div class="muted">${esc(L().clinics[a.branch])}</div></span>${apptPill(a.status)}</button>`; }).join('') || `<p class="empty">${esc(t.noAppts)}</p>`}</div>
+        <div class="panel"><div class="sec-t">🖼 ${esc(t.photos)} (${(l.photo_paths || []).length})</div>${(l.photo_paths || []).length ? (loading ? `<p class="empty">${esc(L().common.loading)}</p>` : `<div class="photos">${S.photos.map((u, i) => `<button class="photo" data-photo="${i}"><img src="${esc(u)}" alt="${esc(t.photos)} ${i + 1}" loading="lazy"></button>`).join('')}</div>`) : `<p class="empty">${esc(t.noPhotos)}</p>`}</div>
+        ${ans ? `<div class="panel"><div class="sec-t">${esc(t.answers)}</div><dl class="answers">${ans}</dl></div>` : ''}
+        <div class="panel"><div class="sec-t">🕑 ${esc(t.timeline)}</div>
+          <div class="noteform"><textarea class="textarea" id="note" placeholder="${esc(t.addNote)}" maxlength="4000"></textarea><button class="btn btn--navy btn--sm" id="addNote">${esc(t.addNoteBtn)}</button></div>
+          <div class="tl mt">${loading ? `<p class="empty">${esc(L().common.loading)}</p>` : S.events.map(eventHTML).join('') || `<p class="empty">${esc(L().common.none)}</p>`}</div></div>
+      </div>`;
+    $('#drx').onclick = closeDrawer;
+    $('#logBtn').onclick = () => openOutcome(l);
+    // Calling opens the outcome form: the stage can only change with a logged result and comment.
+    $('#callBtn').addEventListener('click', () => setTimeout(() => openOutcome(l, true), 400));
+    $('#own').onchange = async (e) => {
+      if (!e.target.value) return;
+      const { error } = await sb.rpc('crm_assign', { p_lead: l.id, p_user: e.target.value });
+      if (error) { toast(await errText(error), true); return renderDrawer(); }
+      toast(L().common.saved); await refresh();
+    };
+    $('#camp').onchange = async (e) => {
+      const { error } = await sb.from('leads').update({ campaign_id: e.target.value || null }).eq('id', l.id);
+      if (error) return toast(await errText(error), true);
+      toast(L().common.saved); refresh();
+    };
+    $('#addNote').onclick = async () => {
+      const body = $('#note').value.trim(); if (body.length < 1) return;
+      const { error } = await sb.from('lead_events').insert({ lead_id: l.id, author: S.me.user_id, author_name: S.me.full_name || S.me.email, kind: 'note', body });
+      if (error) return toast(await errText(error), true);
+      await loadLeadDetail(); renderDrawer();
+    };
+    $$('#drawer [data-appt]').forEach((el) => { el.onclick = () => openAppt(el.dataset.appt); });
+    $$('#drawer [data-photo]').forEach((el) => { el.onclick = () => lightbox(S.photos[+el.dataset.photo]); });
+  }
+  function eventHTML(e) {
+    const m = e.meta || {}; const L1 = L();
+    let head = '', color = 'var(--line)';
+    if (e.kind === 'call') { head = `${L1.outcomes[m.outcome] || m.outcome}${m.from && m.to && m.from !== m.to ? ` · ${L1.stages[m.from] || m.from} → ${L1.stages[m.to] || m.to}` : ''}`; color = OUTCOME_COLOR[m.outcome] || 'var(--line)'; }
+    else if (e.kind === 'appointment') { head = `${L1.apptActions[m.action] || m.action}`; color = APPT_COLOR[m.to] || 'var(--navy)'; }
+    else if (e.kind === 'assignment') { head = `${L1.lead.owner} → ${e.body}`; color = 'var(--sand)'; }
+    else head = e.kind === 'note' ? '📝' : e.kind;
+    const extra = [];
+    if (m.follow_up) extra.push(`↻ ${fmtDT(m.follow_up)}`);
+    if (m.appointment_start && m.branch) extra.push(`📅 ${fmtDT(m.appointment_start, clinicTz(m.branch))} (${L1.clinicShort[m.branch]})`);
+    if (e.kind === 'appointment' && m.action === 'reschedule' && m.start) extra.push(`📅 ${fmtDT(m.start)}`);
+    if (m.lost_reason) extra.push(L1.lostReasons[m.lost_reason] || m.lost_reason);
+    return `<div class="ev" style="--c:${color}"><div class="h"><b>${esc(head)}</b><span>${esc(e.author_name || '—')} · ${esc(fmtDT(e.created_at))}</span></div>${e.kind === 'assignment' ? '' : `<div class="b">${esc(e.body)}</div>`}${extra.length ? `<div class="muted" style="font-size:.82rem;margin-top:4px">${extra.map(esc).join(' · ')}</div>` : ''}</div>`;
+  }
+  function lightbox(src) {
+    const el = document.createElement('div'); el.className = 'lb'; el.setAttribute('role', 'dialog');
+    el.innerHTML = `<img src="${esc(src)}" alt=""><button class="btn btn--primary btn--sm" type="button">${esc(L().common.close)}</button>`;
+    const close = () => { el.remove(); document.removeEventListener('keydown', onKey); };
+    const onKey = (e) => { if (e.key === 'Escape') close(); };
+    el.onclick = close; document.addEventListener('keydown', onKey); document.body.appendChild(el);
+  }
+
+  // ---------------------------------------------------------------- forced call outcome
+  // Why a start slot cannot take a booking of `need` consecutive slots: 'past' | 'full' | 'noFit' | '' (bookable).
+  function slotProblem(slots, i, need, now, mine) {
+    if (Date.parse(slots[i].slot_start) <= now) return 'past';
+    if (slots[i].booked - mine(slots[i]) >= slots[i].capacity) return 'full';
+    for (let k = 1; k < need; k++) {
+      const x = slots[i + k];
+      if (!x || Date.parse(x.slot_start) !== Date.parse(slots[i + k - 1].slot_end)) return 'noFit';
+      if (x.booked - mine(x) >= x.capacity) return 'noFit';
+    }
+    return '';
+  }
+  function openOutcome(l, fromCall = false) {
+    if ($('.modal-wrap')) return;
+    const t = L().outcome;
+    const tomorrow = new Date(startOfLocalDay(1).getTime() + 10 * HOUR);
+    const st = { outcome: null, branch: l.branch === 'unsure' ? (S.me.branch || 'turkey') : l.branch, date: null, minutes: SERVICE_MINUTES[l.service] || 60, slot: null, slots: [] };
+    const tz0 = clinicTz(st.branch);
+    st.date = addDays(tzYMD(new Date(), tz0), 1);
+    openModal(`<div class="modal__h"><div><h2>${esc(t.title)} — ${esc(l.name)}</h2><p>${esc(t.sub)}</p></div></div>
+      <form class="modal__b" id="ocf" novalidate>
+        <div class="field"><span class="k">${esc(t.result)}</span><div class="seg" role="group">${OUTCOMES.map((o) => `<button type="button" data-outcome="${o}" aria-pressed="false" style="--c:${OUTCOME_COLOR[o]}"><span class="dot" style="--c:${OUTCOME_COLOR[o]}"></span>${esc(L().outcomes[o])}</button>`).join('')}</div><p class="seg-hint" id="ochint"></p></div>
+        <div id="obooked" hidden>
+          ${l.branch === 'unsure' ? `<div class="field"><label for="obr">${esc(t.clinic)}</label><select class="select" id="obr">${['turkey', 'egypt'].map((b) => `<option value="${b}"${st.branch === b ? ' selected' : ''}>${esc(L().clinics[b])}</option>`).join('')}</select></div>` : ''}
+          <div class="row2"><div class="field"><label for="odate">${esc(t.date)}</label><input class="input" type="date" id="odate" value="${st.date}" min="${tzYMD(new Date(), tz0)}"></div>
+            <div class="field"><label for="omin">${esc(t.duration)}</label><select class="select" id="omin">${DURATIONS.map((m) => `<option value="${m}"${st.minutes === m ? ' selected' : ''}>${esc(t.mins[m])}</option>`).join('')}</select></div></div>
+          <div class="field"><span class="k">${esc(t.slots)} <span class="muted" id="otz"></span></span><div class="slots" id="oslots"></div></div>
+          ${isAdmin() ? `<div class="field"><label for="ocustom">${esc(t.adminTime)}</label><input class="input ltr" type="time" id="ocustom" style="max-width:180px"></div>` : ''}
+          <div class="field"><label for="oval">${esc(t.value)}</label><input class="input tnum" type="number" min="0" step="50" id="oval" value="${esc(l.estimated_value ?? '')}" style="max-width:220px"></div>
+        </div>
+        <div id="olost" hidden><div class="field"><label for="oreason">${esc(t.reason)}</label><select class="select" id="oreason"><option value="">—</option>${Object.entries(L().lostReasons).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join('')}</select></div></div>
+        <div id="ofollow" hidden><div class="field"><label for="ofu">${esc(t.followUp)}</label><input class="input" type="datetime-local" id="ofu" value="${localInput(tomorrow)}"><div class="presets">${Object.entries(t.presets).map(([k, v]) => `<button type="button" class="btn btn--ghost btn--sm" data-preset="${k}">${esc(v)}</button>`).join('')}</div></div></div>
+        <div class="field"><label for="ocomment">${esc(t.comment)}</label><textarea class="textarea" id="ocomment" maxlength="4000" placeholder="${esc(t.commentPh)}" required></textarea></div>
+        <p class="form-err" id="oerr" role="alert"></p>
+      </form>
+      <div class="modal__f"><button class="linkbtn spacer" type="button" data-close>${esc(fromCall ? t.notCalled : L().common.cancel)}</button><button class="btn btn--primary" type="submit" form="ocf" id="osave" disabled>${esc(t.save)}</button></div>`, { dismissable: false });
+
+    const validate = () => {
+      const c = $('#ocomment').value.trim();
+      let ok = !!st.outcome && c.length >= 3;
+      if (st.outcome === 'booked') ok = ok && (!!st.slot || !!($('#ocustom')?.value));
+      if (st.outcome === 'lost') ok = ok && !!$('#oreason').value;
+      if (['no_answer', 'contacted', 'qualified'].includes(st.outcome) && l.status !== 'booked') ok = ok && !!$('#ofu').value;
+      $('#osave').disabled = !ok;
+    };
+    const loadSlots = async () => {
+      st.slot = null; const box = $('#oslots'); box.innerHTML = `<p class="empty">${esc(L().common.loading)}</p>`;
+      const tz = clinicTz(st.branch); $('#otz').textContent = `(${tz})`;
+      const { data, error } = await sb.rpc('crm_availability', { p_branch: st.branch, p_from: st.date, p_days: 1 });
+      if (error) { box.innerHTML = `<p class="form-err">${esc(await errText(error))}</p>`; return; }
+      st.slots = data || [];
+      if (!st.slots.length) { box.innerHTML = `<p class="empty">${esc(t.closed)}</p>`; validate(); return; }
+      const slotMin = (Date.parse(st.slots[0].slot_end) - Date.parse(st.slots[0].slot_start)) / MIN;
+      const need = Math.max(1, Math.ceil(st.minutes / slotMin));
+      const now = Date.now();
+      const html = st.slots.map((s, i) => {
+        const why = slotProblem(st.slots, i, need, now, () => 0);
+        return `<button type="button" class="slot" data-slot="${esc(s.slot_start)}" aria-pressed="false"${why ? ' disabled' : ''}><span class="ltr tnum">${tzHM(new Date(s.slot_start), tz)}</span><small>${why ? esc(t[why]) : esc(t.free(s.capacity - s.booked))}</small></button>`;
+      }).join('');
+      box.innerHTML = html;
+      if (!$$('#oslots .slot:not([disabled])').length) box.insertAdjacentHTML('beforeend', `<p class="empty" style="grid-column:1/-1">${esc(t.noSlots)}</p>`);
+      $$('#oslots .slot').forEach((b) => { b.onclick = () => { st.slot = b.dataset.slot; $$('#oslots .slot').forEach((x) => x.setAttribute('aria-pressed', String(x === b))); const cu = $('#ocustom'); if (cu) cu.value = ''; validate(); }; });
+      validate();
+    };
+    $$('[data-outcome]').forEach((b) => {
+      b.onclick = () => {
+        st.outcome = b.dataset.outcome;
+        $$('[data-outcome]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+        $('#ochint').textContent = L().outcomeHint[st.outcome];
+        $('#obooked').hidden = st.outcome !== 'booked';
+        $('#olost').hidden = st.outcome !== 'lost';
+        $('#ofollow').hidden = !['no_answer', 'contacted', 'qualified'].includes(st.outcome);
+        if (st.outcome === 'booked' && !st.slots.length) loadSlots();
+        validate();
+      };
+    });
+    $$('[data-preset]').forEach((b) => {
+      b.onclick = () => {
+        const k = b.dataset.preset; let d;
+        if (k === 'h2') d = new Date(Date.now() + 2 * HOUR);
+        else if (k === 'tomorrow') d = new Date(startOfLocalDay(1).getTime() + 10 * HOUR);
+        else if (k === 'd3') d = new Date(startOfLocalDay(3).getTime() + 10 * HOUR);
+        else d = new Date(startOfLocalDay(7).getTime() + 10 * HOUR);
+        $('#ofu').value = localInput(d); validate();
+      };
+    });
+    $('#odate').onchange = (e) => { st.date = e.target.value; loadSlots(); };
+    $('#omin').onchange = (e) => { st.minutes = Number(e.target.value); loadSlots(); };
+    const obr = $('#obr'); if (obr) obr.onchange = (e) => { st.branch = e.target.value; loadSlots(); };
+    const cu = $('#ocustom'); if (cu) cu.oninput = () => { if (cu.value) { st.slot = null; $$('#oslots .slot').forEach((x) => x.setAttribute('aria-pressed', 'false')); } validate(); };
+    ['#ocomment', '#ofu', '#oreason'].forEach((id) => { const el = $(id); if (el) { el.addEventListener('input', validate); el.addEventListener('change', validate); } });
+    $('#ocomment').focus();
+
+    $('#ocf').onsubmit = async (e) => {
+      e.preventDefault(); if ($('#osave').disabled) return;
+      const btn = $('#osave'); btn.disabled = true; btn.textContent = t.saving; $('#oerr').textContent = '';
+      const params = { p_lead: l.id, p_outcome: st.outcome, p_comment: $('#ocomment').value.trim() };
+      if (['no_answer', 'contacted', 'qualified'].includes(st.outcome) && $('#ofu').value) params.p_follow_up = new Date($('#ofu').value).toISOString();
+      if (st.outcome === 'booked') {
+        const custom = $('#ocustom')?.value;
+        params.p_appt_start = custom ? zoned(st.date, custom, clinicTz(st.branch)).toISOString() : st.slot;
+        params.p_appt_minutes = st.minutes;
+        if (l.branch === 'unsure') params.p_branch = st.branch;
+        const v = $('#oval').value; if (v !== '') params.p_value = Number(v);
+      }
+      if (st.outcome === 'lost') params.p_lost_reason = $('#oreason').value;
+      const { error } = await sb.rpc('crm_log_contact', params);
+      if (error) { $('#oerr').textContent = await errText(error); btn.disabled = false; btn.textContent = t.save; if (/SLOT_FULL/.test(error.message)) loadSlots(); return; }
+      closeModal(); toast(t.done);
+      await refresh({ quiet: true }); await loadLeadDetail(); renderDrawer();
+    };
+  }
+
+  // ---------------------------------------------------------------- appointment actions
+  function openAppt(id) {
+    const a = S.appts.find((x) => x.id === id); if (!a) return;
+    const l = S.leads.find((x) => x.id === a.lead_id); const t = L().apptModal; const tz = clinicTz(a.branch);
+    const closed = ['completed', 'cancelled', 'no_show'].includes(a.status);
+    const actions = a.status === 'completed' ? [] : closed ? ['reschedule'] : ['confirm', 'complete', 'no_show', 'reschedule', 'cancel'].filter((x) => !(x === 'confirm' && a.status === 'confirmed'));
+    const st = { action: null, date: tzYMD(new Date(a.starts_at), tz), minutes: Math.round((Date.parse(a.ends_at) - Date.parse(a.starts_at)) / MIN), slot: null };
+    openModal(`<div class="modal__h"><div><h2>${esc(t.title)} — ${esc(l?.name || '—')}</h2><p>${esc(L().clinics[a.branch])} · ${esc(fmtLongDay(st.date))} · <span class="ltr">${tzHM(new Date(a.starts_at), tz)}–${tzHM(new Date(a.ends_at), tz)}</span></p></div></div>
+      <form class="modal__b" id="apf" novalidate>
+        <div class="dl" style="margin-bottom:14px"><div><div class="k">${esc(t.status)}</div><div class="v">${apptPill(a.status)}</div></div><div><div class="k">${esc(L().lead.service)}</div><div class="v">${esc(svcName(a.service || l?.service))}</div></div></div>
+        ${actions.length ? `<div class="field"><span class="k">${esc(t.action)}</span><div class="seg">${actions.map((x) => `<button type="button" data-act="${x}" aria-pressed="false" style="--c:${x === 'cancel' || x === 'no_show' ? 'var(--bad)' : x === 'reschedule' ? 'var(--s-new)' : 'var(--s-booked)'}">${esc(L().apptActions[x])}</button>`).join('')}</div></div>
+        <div id="aresched" hidden><div class="row2"><div class="field"><label for="adate">${esc(t.newDate)}</label><input class="input" type="date" id="adate" value="${st.date}" min="${tzYMD(new Date(), tz)}"></div><div class="field"><label for="amin">${esc(L().outcome.duration)}</label><select class="select" id="amin">${DURATIONS.map((m) => `<option value="${m}"${st.minutes === m ? ' selected' : ''}>${esc(L().outcome.mins[m])}</option>`).join('')}</select></div></div><div class="slots" id="aslots"></div></div>
+        <div id="arev" hidden><div class="row2"><div class="field"><label for="arevv">${esc(t.revenue)}</label><input class="input tnum" type="number" min="0" id="arevv"></div><div class="field"><label for="acur">${esc(t.currency)}</label><select class="select" id="acur">${['EUR', 'USD', 'TRY', 'EGP', 'GBP'].map((k) => `<option>${k}</option>`).join('')}</select></div></div></div>
+        <div class="field"><label for="acom">${esc(t.comment)}</label><textarea class="textarea" id="acom" maxlength="4000"></textarea></div>
+        <p class="form-err" id="aerr" role="alert"></p>` : ''}
+      </form>
+      <div class="modal__f">${l ? `<button class="linkbtn spacer" type="button" id="aopen">${esc(t.openLead)}</button>` : '<span class="spacer"></span>'}<button class="btn btn--ghost" type="button" data-close>${esc(L().common.close)}</button>${actions.length ? `<button class="btn btn--primary" type="submit" form="apf" id="asave" disabled>${esc(t.save)}</button>` : ''}</div>`);
+    const ao = $('#aopen'); if (ao) ao.onclick = () => { closeModal(); openLead(l.id); };
+    if (!actions.length) return;
+    const validate = () => { $('#asave').disabled = !(st.action && $('#acom').value.trim().length >= 3 && (st.action !== 'reschedule' || st.slot)); };
+    const loadSlots = async () => {
+      st.slot = null; const box = $('#aslots'); box.innerHTML = `<p class="empty">${esc(L().common.loading)}</p>`;
+      const { data, error } = await sb.rpc('crm_availability', { p_branch: a.branch, p_from: st.date, p_days: 1 });
+      if (error) { box.innerHTML = `<p class="form-err">${esc(await errText(error))}</p>`; return; }
+      const slots = data || [];
+      if (!slots.length) { box.innerHTML = `<p class="empty">${esc(L().outcome.closed)}</p>`; validate(); return; }
+      const slotMin = (Date.parse(slots[0].slot_end) - Date.parse(slots[0].slot_start)) / MIN; const need = Math.max(1, Math.ceil(st.minutes / slotMin));
+      // The appointment being moved still occupies its old slot; count it as free for itself.
+      const mine = (s) => (Date.parse(a.starts_at) < Date.parse(s.slot_end) && Date.parse(a.ends_at) > Date.parse(s.slot_start) && ['scheduled', 'confirmed'].includes(a.status) ? 1 : 0);
+      box.innerHTML = slots.map((s, i) => {
+        const why = slotProblem(slots, i, need, Date.now(), mine);
+        return `<button type="button" class="slot" data-slot="${esc(s.slot_start)}" aria-pressed="false"${why ? ' disabled' : ''}><span class="ltr tnum">${tzHM(new Date(s.slot_start), tz)}</span><small>${why ? esc(L().outcome[why]) : esc(L().outcome.free(s.capacity - s.booked + mine(s)))}</small></button>`;
+      }).join('');
+      $$('#aslots .slot').forEach((b) => { b.onclick = () => { st.slot = b.dataset.slot; $$('#aslots .slot').forEach((x) => x.setAttribute('aria-pressed', String(x === b))); validate(); }; });
+      validate();
+    };
+    $$('[data-act]').forEach((b) => { b.onclick = () => { st.action = b.dataset.act; $$('[data-act]').forEach((x) => x.setAttribute('aria-pressed', String(x === b))); $('#aresched').hidden = st.action !== 'reschedule'; $('#arev').hidden = st.action !== 'complete'; if (st.action === 'reschedule') loadSlots(); validate(); }; });
+    $('#adate').onchange = (e) => { st.date = e.target.value; loadSlots(); };
+    $('#amin').onchange = (e) => { st.minutes = Number(e.target.value); loadSlots(); };
+    $('#acom').addEventListener('input', validate);
+    $('#apf').onsubmit = async (e) => {
+      e.preventDefault(); if ($('#asave').disabled) return;
+      $('#asave').disabled = true;
+      const p = { p_id: a.id, p_action: st.action, p_comment: $('#acom').value.trim() };
+      if (st.action === 'reschedule') { p.p_start = st.slot; p.p_minutes = st.minutes; }
+      if (st.action === 'complete' && $('#arevv').value !== '') { p.p_revenue = Number($('#arevv').value); p.p_currency = $('#acur').value; }
+      const { error } = await sb.rpc('crm_appointment_update', p);
+      if (error) { $('#aerr').textContent = await errText(error); $('#asave').disabled = false; return; }
+      closeModal(); toast(t.done); await refresh({ quiet: true });
+      if (S.open) { await loadLeadDetail(); renderDrawer(); }
+    };
+  }
+
+  // ---------------------------------------------------------------- modal
+  function openModal(html, { dismissable = true } = {}) {
+    closeModal();
+    const w = document.createElement('div'); w.className = 'modal-wrap';
+    w.innerHTML = `<div class="modal" role="dialog" aria-modal="true">${html}</div>`;
+    $('#modal-root').appendChild(w);
+    w.addEventListener('click', (e) => { if (e.target.closest('[data-close]') || (dismissable && e.target === w)) closeModal(); });
+    w._key = (e) => { if (e.key === 'Escape' && dismissable) closeModal(); };
+    document.addEventListener('keydown', w._key);
+    const first = w.querySelector('input:not([type=hidden]), select, textarea, button'); if (first && dismissable) first.focus();
+  }
+  function closeModal() { $$('.modal-wrap').forEach((w) => { document.removeEventListener('keydown', w._key); w.remove(); }); }
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('.modal-wrap') && S.open) closeDrawer(); });
+
+  // ---------------------------------------------------------------- timers
+  let tick, poll;
+  function startTimers() {
+    stopTimers();
+    // SLA timers move every 30 s; data refreshes every refreshSeconds (quietly — never touches open forms).
+    tick = setInterval(() => { if (['overview', 'clients', 'requests'].includes(S.view) && !document.activeElement?.closest('#vbody')) refreshBody(); updateBadges(); }, 30e3);
+    poll = setInterval(() => { if (!document.hidden) refresh({ quiet: true }); }, (C.refreshSeconds || 60) * 1e3);
+  }
+  function stopTimers() { clearInterval(tick); clearInterval(poll); }
+
+  // ---------------------------------------------------------------- boot
+  (async () => {
+    applyLang();
+    const { data } = await sb.auth.getSession();
+    if (!data.session) return renderLogin();
+    await afterLogin(data.session);
+  })();
+})();

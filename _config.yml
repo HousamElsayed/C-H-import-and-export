@@ -2,3 +2,4 @@
 exclude:
   - elite-plus/README.md
   - elite-plus/package.json
+  - crm/README.md
