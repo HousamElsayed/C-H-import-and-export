@@ -39,7 +39,7 @@ function cleanStaff(input: Record<string, unknown>) {
     out.full_name = n;
   }
   if ('role' in input) {
-    if (!['admin', 'coordinator'].includes(String(input.role))) throw new Error('BAD_ROLE');
+    if (!['admin', 'coordinator', 'doctor'].includes(String(input.role))) throw new Error('BAD_ROLE');
     out.role = input.role;
   }
   if ('branch' in input) {

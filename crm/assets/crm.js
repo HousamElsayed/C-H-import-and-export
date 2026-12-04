@@ -18,6 +18,9 @@
   const SERVICE_MINUTES = { 'hair-transplant': 480, 'beard-moustache-transplant': 360, 'beard-transplant': 360, 'moustache-transplant': 240, 'eyebrow-transplant': 240, 'scar-hair-transplant': 360, 'burn-scar-hair-transplant': 360, 'stem-cell-hair-therapy': 180, 'g-cell-hair-therapy': 120, 'regenera-activa': 120, 'prp-hair-treatment': 60, 'hair-mesotherapy': 60 };
   const LEAD_COLS = 'id,created_at,status,is_partial,lang,name,country,phone,email,category,service,answers,age_range,gender,preferred_month,photo_paths,consent_given,consent_version,consent_at,attribution,page,assigned_to,branch,next_follow_up,booked_at,treatment_date,revenue,revenue_currency,lost_reason,source,campaign_id,first_response_at,last_contact_at,contact_attempts,estimated_value';
   const SLA = C.slaMinutes || 60;
+  const PHOTO_KINDS = ['assessment', 'before', 'after', 'follow_up', 'other'];
+  const FU_MONTHS = [3, 6, 9, 12, 18, 24];
+  const FU_DUE = [3, 6, 12];
   const MIN = 60e3, HOUR = 3600e3, DAY = 86400e3;
 
   const S = {
@@ -25,7 +28,7 @@
     staff: [], leads: [], appts: [], clinics: [], hours: [], closures: [], campaigns: [], report: [],
     f: { clinic: 'all', q: '', stage: 'all', owner: 'all', incomplete: false },
     cal: { branch: null, start: null, day: null, slots: [] },
-    open: null, events: [], photos: [], loaded: false,
+    open: null, events: [], loaded: false, lphotos: [], treated: [], urls: new Map(),
   };
 
   // ---------------------------------------------------------------- helpers
@@ -35,6 +38,7 @@
   const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const isAdmin = () => S.me?.role === 'admin';
+  const isDoctor = () => S.me?.role === 'doctor';
   const multiClinic = () => isAdmin() || !S.me?.branch;
   const flag = (cc) => (/^[A-Z]{2}$/.test(cc || '') ? String.fromCodePoint(...[...cc].map((c) => 127397 + c.charCodeAt(0))) : '');
   const initials = (n) => (n || '?').trim().split(/\s+/).map((p) => p[0]).slice(0, 2).join('').toUpperCase();
@@ -153,6 +157,7 @@
     const { data: me, error } = await sb.from('staff').select('*').eq('user_id', S.user.id).maybeSingle();
     if (error || !me || !me.active) return renderLogin(L().login.notStaff, true);
     S.me = me;
+    if (!TABS().includes(S.view)) S.view = TABS()[0];
     if (me.must_change_password) return renderPassword(true);
     $('#app').innerHTML = '<div class="boot"><img src="assets/img/logo-mark.svg" alt="" width="56" height="56"></div>';
     try { await loadAll(); } catch (e) { toast(await errText(e), true); }
@@ -203,9 +208,11 @@
       sb.from('clinic_closures').select('*').gte('day', new Date(Date.now() - 2 * DAY).toISOString().slice(0, 10)).order('day'),
       sb.from('campaigns').select('*').order('created_at', { ascending: false }),
       sb.from('campaign_report').select('*'),
+      sb.from('lead_photos').select('*').order('taken_on', { ascending: false }),
+      sb.from('appointments').select('id,lead_id,branch,starts_at').eq('status', 'completed').gte('starts_at', new Date(Date.now() - 800 * DAY).toISOString()),
     ]);
     const err = res.find((r) => r.error); if (err) throw err.error;
-    [S.staff, S.leads, S.appts, S.clinics, S.hours, S.closures, S.campaigns, S.report] = res.map((r) => r.data || []);
+    [S.staff, S.leads, S.appts, S.clinics, S.hours, S.closures, S.campaigns, S.report, S.lphotos, S.treated] = res.map((r) => r.data || []);
     if (!S.cal.branch) S.cal.branch = S.me.branch || S.clinics[0]?.branch || 'turkey';
     S.loaded = true;
   }
@@ -226,7 +233,7 @@
   }
 
   // ---------------------------------------------------------------- shell
-  const TABS = () => ['overview', 'clients', 'calendar', 'inbox', 'campaigns', 'requests', ...(isAdmin() ? ['team', 'settings'] : [])];
+  const TABS = () => (isDoctor() ? ['photos', 'calendar', 'requests'] : ['overview', 'clients', 'calendar', 'photos', 'inbox', 'campaigns', 'requests', ...(isAdmin() ? ['team', 'settings'] : [])]);
   function renderShell() {
     const t = L();
     $('#app').innerHTML = `<header class="hdr"><div class="hdr__in">
@@ -364,7 +371,7 @@
       bind: () => { const b = $('#csv'); if (b) b.onclick = exportCSV; },
       body: () => {
         const leads = visibleLeads({ includeIncomplete: S.f.incomplete || ['partial', 'spam'].includes(S.f.stage) }).filter((l) => S.f.stage === 'all' || l.status === S.f.stage);
-        return `<p class="muted" style="margin:0 0 10px">${esc(t.count(leads.length))}</p><div class="tablewrap"><table><thead><tr><th>${esc(t.colPatient)}</th><th>${esc(t.colClinic)}</th><th>${esc(t.colService)}</th><th>${esc(t.colSource)}</th><th>${esc(t.colCampaign)}</th><th>${esc(t.colStage)}</th><th>${esc(t.colOwner)}</th><th>${esc(t.colFollow)}</th><th>${esc(t.colCreated)}</th></tr></thead><tbody>${leads.slice(0, 500).map((l) => `<tr data-lead="${l.id}"><td><b>${flag(l.country)} ${esc(l.name)}</b><div class="muted ltr tnum">${esc(l.phone)}</div></td><td>${esc(L().clinicShort[l.branch])}</td><td>${esc(svcName(l.service))}</td><td>${esc(L().sources[l.source] || l.source)}${l.attribution?.utm_source ? `<div class="muted ltr">${esc(l.attribution.utm_source)}</div>` : ''}</td><td>${esc(S.campaigns.find((c) => c.id === l.campaign_id)?.name || '—')}</td><td>${pill(l.status)}</td><td>${esc(staffName(l.assigned_to))}</td><td>${slaChip(l) || (l.next_follow_up ? esc(fmtDT(l.next_follow_up)) : '—')}</td><td class="muted">${esc(ago(l.created_at))}</td></tr>`).join('') || `<tr><td colspan="9" class="muted">${esc(L().common.none)}</td></tr>`}</tbody></table></div>`;
+        return `<p class="muted" style="margin:0 0 10px">${esc(t.count(leads.length))}</p><div class="tablewrap"><table><thead><tr><th>${esc(t.colPatient)}</th><th>${esc(t.colClinic)}</th><th>${esc(t.colService)}</th><th>${esc(t.colSource)}</th><th>${esc(t.colCampaign)}</th><th>${esc(t.colStage)}</th><th>${esc(t.colOwner)}</th><th>${esc(t.colFollow)}</th><th>${esc(t.colCreated)}</th></tr></thead><tbody>${leads.slice(0, 500).map((l) => `<tr data-lead="${l.id}"><td><b>${flag(l.country)} ${esc(l.name)}</b><div class="muted"><span class="ltr tnum">${esc(l.phone)}</span></div></td><td>${esc(L().clinicShort[l.branch])}</td><td>${esc(svcName(l.service))}</td><td>${esc(L().sources[l.source] || l.source)}${l.attribution?.utm_source ? `<div class="muted"><span class="ltr">${esc(l.attribution.utm_source)}</span></div>` : ''}</td><td>${esc(S.campaigns.find((c) => c.id === l.campaign_id)?.name || '—')}</td><td>${pill(l.status)}</td><td>${esc(staffName(l.assigned_to))}</td><td>${slaChip(l) || (l.next_follow_up ? esc(fmtDT(l.next_follow_up)) : '—')}</td><td class="muted">${esc(ago(l.created_at))}</td></tr>`).join('') || `<tr><td colspan="9" class="muted">${esc(L().common.none)}</td></tr>`}</tbody></table></div>`;
       } };
   };
   function exportCSV() {
@@ -467,7 +474,7 @@
         const roas = (rev, spend) => (spend > 0 ? (rev / spend).toFixed(1) + '×' : '—');
         return `<div class="kpis">${kpi(t.spend, money(tot.spend))}${kpi(t.leads, tot.leads)}${kpi(t.booked, tot.booked)}${kpi(t.cpl, tot.leads ? money(tot.spend / tot.leads) : '—')}${kpi(t.cpb, tot.booked ? money(tot.spend / tot.booked) : '—')}${kpi(t.revenue, money(tot.revenue))}${kpi(t.roas, roas(tot.revenue, tot.spend))}</div>
           <div class="tablewrap"><table><thead><tr><th>${esc(t.name)}</th><th>${esc(t.channel)}</th><th class="num-cell">${esc(t.spend)}</th><th class="num-cell">${esc(t.leads)}</th><th class="num-cell">${esc(t.qualified)}</th><th class="num-cell">${esc(t.booked)}</th><th class="num-cell">${esc(t.cpl)}</th><th class="num-cell">${esc(t.cpb)}</th><th class="num-cell">${esc(t.revenue)}</th><th class="num-cell">${esc(t.roas)}</th></tr></thead><tbody>
-          ${rows.map((r) => { const ro = Number(r.spend) > 0 ? Number(r.revenue) / Number(r.spend) : null; return `<tr${isAdmin() ? ` data-camp="${r.id}"` : ''}><td><b>${esc(r.name)}</b>${r.active ? '' : ` <span class="chip">${esc(L().teamView.inactive)}</span>`}<div class="muted ltr">${esc(r.utm_campaign || '')}</div></td><td>${esc(L().channels[r.channel] || r.channel)}</td><td class="num-cell">${esc(money(r.spend, r.currency))}</td><td class="num-cell">${r.leads}</td><td class="num-cell">${r.qualified}</td><td class="num-cell"><b>${r.booked}</b></td><td class="num-cell">${r.leads ? esc(money(r.spend / r.leads, r.currency)) : '—'}</td><td class="num-cell">${r.booked ? esc(money(r.spend / r.booked, r.currency)) : '—'}</td><td class="num-cell">${Number(r.revenue) ? esc(money(r.revenue, r.currency)) : '—'}</td><td class="num-cell ${ro == null ? '' : ro >= 1 ? 'good' : 'bad'}">${ro == null ? '—' : ro.toFixed(1) + '×'}</td></tr>`; }).join('')}
+          ${rows.map((r) => { const ro = Number(r.spend) > 0 ? Number(r.revenue) / Number(r.spend) : null; return `<tr${isAdmin() ? ` data-camp="${r.id}"` : ''}><td><b>${esc(r.name)}</b>${r.active ? '' : ` <span class="chip">${esc(L().teamView.inactive)}</span>`}<div class="muted"><span class="ltr">${esc(r.utm_campaign || '')}</span></div></td><td>${esc(L().channels[r.channel] || r.channel)}</td><td class="num-cell">${esc(money(r.spend, r.currency))}</td><td class="num-cell">${r.leads}</td><td class="num-cell">${r.qualified}</td><td class="num-cell"><b>${r.booked}</b></td><td class="num-cell">${r.leads ? esc(money(r.spend / r.leads, r.currency)) : '—'}</td><td class="num-cell">${r.booked ? esc(money(r.spend / r.booked, r.currency)) : '—'}</td><td class="num-cell">${Number(r.revenue) ? esc(money(r.revenue, r.currency)) : '—'}</td><td class="num-cell ${ro == null ? '' : ro >= 1 ? 'good' : 'bad'}">${ro == null ? '—' : ro.toFixed(1) + '×'}</td></tr>`; }).join('')}
           <tr><td><b>${esc(t.noCampaign)}</b></td><td>${esc(t.organic)}</td><td class="num-cell">—</td><td class="num-cell">${organic.length}</td><td class="num-cell">${organic.filter((l) => ['qualified', 'booked'].includes(l.status)).length}</td><td class="num-cell"><b>${organic.filter((l) => l.status === 'booked').length}</b></td><td class="num-cell">—</td><td class="num-cell">—</td><td class="num-cell">${esc(money(organic.filter((l) => l.status === 'booked').reduce((s, l) => s + Number(l.revenue || 0), 0)))}</td><td class="num-cell">—</td></tr>
           </tbody></table></div>${rows.length ? '' : `<p class="empty">${esc(t.empty)}</p>`}`;
       },
@@ -534,7 +541,7 @@
       <form class="modal__b" id="stf" novalidate>
         <div class="field"><label for="sn">${esc(t.name)}</label><input class="input" id="sn" value="${esc(s?.full_name || '')}" maxlength="80"></div>
         ${s ? '' : `<div class="field"><label for="se">${esc(t.email)}</label><input class="input ltr" id="se" type="email" dir="ltr" autocomplete="off"></div>`}
-        <div class="row2"><div class="field"><label for="sr">${esc(t.role)}</label><select class="select" id="sr"${self ? ' disabled' : ''}>${['coordinator', 'admin'].map((r) => `<option value="${r}"${(s?.role || 'coordinator') === r ? ' selected' : ''}>${esc(L().roles[r])}</option>`).join('')}</select></div>
+        <div class="row2"><div class="field"><label for="sr">${esc(t.role)}</label><select class="select" id="sr"${self ? ' disabled' : ''}>${['coordinator', 'doctor', 'admin'].map((r) => `<option value="${r}"${(s?.role || 'coordinator') === r ? ' selected' : ''}>${esc(L().roles[r])}</option>`).join('')}</select></div>
           <div class="field"><label for="sbr">${esc(t.branch)}</label><select class="select" id="sbr"><option value="">${esc(t.allBranches)}</option>${['turkey', 'egypt'].map((b) => `<option value="${b}"${s?.branch === b ? ' selected' : ''}>${esc(L().clinicShort[b])}</option>`).join('')}</select></div></div>
         ${s ? '' : `<div class="field"><label for="sph">${esc(t.phone)}</label><input class="input ltr" id="sph" dir="ltr" placeholder="+90…"></div>`}
         <p class="form-err" id="serr" role="alert"></p>
@@ -606,7 +613,7 @@
 
   // ---------------------------------------------------------------- lead drawer
   async function openLead(id) {
-    S.open = id; S.events = []; S.photos = [];
+    S.open = id; S.events = [];
     renderDrawer(true);
     await loadLeadDetail();
     if (S.open === id) renderDrawer();
@@ -615,11 +622,7 @@
     const l = S.leads.find((x) => x.id === S.open); if (!l) return;
     const { data: ev } = await sb.from('lead_events').select('*').eq('lead_id', l.id).order('created_at', { ascending: false }).limit(200);
     S.events = ev || [];
-    const paths = (l.photo_paths || []).filter(Boolean);
-    if (paths.length) {
-      const { data } = await sb.storage.from('lead-photos').createSignedUrls(paths, 600);
-      S.photos = (data || []).filter((x) => x.signedUrl).map((x) => x.signedUrl);
-    }
+    await signPaths(photoItems(l).map((x) => x.path));
   }
   function closeDrawer() {
     S.open = null;
@@ -642,10 +645,12 @@
     const canAssign = S.staff.filter((x) => x.active && (x.role === 'admin' || !x.branch || x.branch === l.branch || l.branch === 'unsure'));
     const ans = Object.entries(l.answers || {}).map(([k, v]) => `<dt>${esc(L().answers[k] || k.replace(/^q_/, '').replace(/_/g, ' '))}</dt><dd>${esc(L().answers[v] || (typeof v === 'string' ? v.replace(/^norwood-/, 'Norwood ').replace(/^ludwig-/, 'Ludwig ') : JSON.stringify(v)))}</dd>`).join('');
     const phoneDigits = (l.phone || '').replace(/[^\d]/g, '');
+    const items = photoItems(l);
     d.innerHTML = `<div class="dr__h"><div class="dr__top"><div><div class="dr__nm">${flag(l.country)} ${esc(l.name)}</div><div class="dr__sub">${esc(svcName(l.service))} · ${esc(L().clinics[l.branch])}</div></div><button class="dr__x" id="drx" aria-label="${esc(L().common.close)}">✕</button></div>
-        <div class="dr__actions"><a class="btn btn--primary btn--sm" id="callBtn" href="tel:${esc(l.phone)}">${ICON.phone}${esc(t.call)}</a><a class="btn btn--wa btn--sm" href="https://wa.me/${esc(phoneDigits)}" target="_blank" rel="noopener noreferrer">${ICON.wa}${esc(t.whatsapp)}</a><button class="btn btn--outline btn--sm" id="logBtn">${ICON.log}${esc(t.logOutcome)}</button></div></div>
+        <div class="dr__actions"><a class="btn btn--primary btn--sm" id="callBtn" href="tel:${esc(l.phone)}">${ICON.phone}${esc(t.call)}</a><a class="btn btn--wa btn--sm" href="https://wa.me/${esc(phoneDigits)}" target="_blank" rel="noopener noreferrer">${ICON.wa}${esc(t.whatsapp)}</a>${isDoctor() ? '' : `<button class="btn btn--outline btn--sm" id="logBtn">${ICON.log}${esc(t.logOutcome)}</button>`}</div></div>
       <div class="dr__b">
         <div class="stages" aria-label="${esc(L().requestsView.colStage)}">${['new', 'contacted', 'qualified', 'booked', 'lost'].map((st) => `<span class="stage" style="--c:${stageColor(st)}"${l.status === st ? ' aria-current="step"' : ''}>${esc(L().stages[st])}</span>`).join('')}${l.status === 'partial' ? `<span class="stage" style="--c:var(--s-partial)" aria-current="step">${esc(L().stages.partial)}</span>` : ''}</div>
+        ${isDoctor() ? `<p class="notice">🩺 ${esc(t.doctorView)}</p>` : ''}
         ${sla ? `<div><span class="sla sla--${sla.cls}">⏱ ${esc(t.sla)}: ${esc(sla.txt)}</span></div>` : ''}
         <div class="panel"><div class="dl">
           <div><div class="k">${esc(t.phone)}</div><div class="v ltr tnum">${esc(l.phone)}</div></div>
@@ -661,19 +666,22 @@
           <div><div class="k">${esc(t.consent)}</div><div class="v ${l.consent_given ? 'good' : 'muted'}">${l.consent_given ? '✓ ' + esc(t.consentOk) + (l.consent_version ? ` (${esc(l.consent_version)})` : '') : esc(t.consentNo)}</div></div>
           ${l.lost_reason ? `<div><div class="k">${esc(t.lostReason)}</div><div class="v">${esc(L().lostReasons[l.lost_reason] || l.lost_reason)}</div></div>` : ''}
         </div>
-        <div class="row2 mt"><div class="field" style="margin:0"><label for="own">${esc(t.owner)}</label><select class="select" id="own"><option value="">${esc(L().common.unassigned)}</option>${canAssign.map((x) => `<option value="${x.user_id}"${l.assigned_to === x.user_id ? ' selected' : ''}>${esc(x.full_name || x.email || '—')}</option>`).join('')}</select></div>
-          <div class="field" style="margin:0"><label for="camp">${esc(t.campaign)}</label><select class="select" id="camp"><option value="">${esc(t.noCampaign)}</option>${S.campaigns.map((c) => `<option value="${c.id}"${l.campaign_id === c.id ? ' selected' : ''}>${esc(c.name)}</option>`).join('')}</select></div></div></div>
+        <div class="row2 mt"><div class="field" style="margin:0"><label for="own">${esc(t.owner)}</label><select class="select" id="own"${isDoctor() ? ' disabled' : ''}><option value="">${esc(L().common.unassigned)}</option>${canAssign.map((x) => `<option value="${x.user_id}"${l.assigned_to === x.user_id ? ' selected' : ''}>${esc(x.full_name || x.email || '—')}</option>`).join('')}</select></div>
+          <div class="field" style="margin:0"><label for="camp">${esc(t.campaign)}</label><select class="select" id="camp"${isDoctor() ? ' disabled' : ''}><option value="">${esc(t.noCampaign)}</option>${S.campaigns.map((c) => `<option value="${c.id}"${l.campaign_id === c.id ? ' selected' : ''}>${esc(c.name)}</option>`).join('')}</select></div></div></div>
         <div class="panel"><div class="sec-t">📅 ${esc(t.appointments)}</div>${appts.map((a) => { const tz = clinicTz(a.branch); return `<button class="appt-row" data-appt="${a.id}"><span class="grow"><b>${esc(fmtDate(a.starts_at, tz))}</b> · <span class="ltr tnum">${tzHM(new Date(a.starts_at), tz)}–${tzHM(new Date(a.ends_at), tz)}</span><div class="muted">${esc(L().clinics[a.branch])}</div></span>${apptPill(a.status)}</button>`; }).join('') || `<p class="empty">${esc(t.noAppts)}</p>`}</div>
-        <div class="panel"><div class="sec-t">🖼 ${esc(t.photos)} (${(l.photo_paths || []).length})</div>${(l.photo_paths || []).length ? (loading ? `<p class="empty">${esc(L().common.loading)}</p>` : `<div class="photos">${S.photos.map((u, i) => `<button class="photo" data-photo="${i}"><img src="${esc(u)}" alt="${esc(t.photos)} ${i + 1}" loading="lazy"></button>`).join('')}</div>`) : `<p class="empty">${esc(t.noPhotos)}</p>`}</div>
+        <div class="panel"><div class="sec-t">🖼 ${esc(t.photos)} (${items.length})<span class="sec-t__act">${items.length ? `<button class="btn btn--ghost btn--sm" id="openGal">${esc(L().photosView.openGallery)}</button>` : ''}<button class="btn btn--navy btn--sm" id="upPh">+ ${esc(L().photosView.upload)}</button></span></div>${items.length ? (loading ? `<p class="empty">${esc(L().common.loading)}</p>` : `<div class="photos">${items.slice(0, 8).map((it, i) => `<button class="photo" data-photo="${i}"><img src="${esc(S.urls.get(it.path)?.url || '')}" alt="${esc(kindLabel(it))}" loading="lazy"><span class="ph-tag">${esc(kindLabel(it))}</span></button>`).join('')}</div>`) : `<p class="empty">${esc(t.noPhotos)}</p>`}</div>
         ${ans ? `<div class="panel"><div class="sec-t">${esc(t.answers)}</div><dl class="answers">${ans}</dl></div>` : ''}
         <div class="panel"><div class="sec-t">🕑 ${esc(t.timeline)}</div>
-          <div class="noteform"><textarea class="textarea" id="note" placeholder="${esc(t.addNote)}" maxlength="4000"></textarea><button class="btn btn--navy btn--sm" id="addNote">${esc(t.addNoteBtn)}</button></div>
+          <div class="noteform"><textarea class="textarea" id="note" placeholder="${esc(isDoctor() ? t.medicalPh : t.addNote)}" maxlength="4000"></textarea><button class="btn btn--navy btn--sm" id="addNote">${esc(isDoctor() ? t.addMedical : t.addNoteBtn)}</button></div>
+          ${isAdmin() ? `<label class="chk" style="margin-top:8px"><input type="checkbox" id="noteMed"> 🩺 ${esc(t.asMedical)}</label>` : ''}
           <div class="tl mt">${loading ? `<p class="empty">${esc(L().common.loading)}</p>` : S.events.map(eventHTML).join('') || `<p class="empty">${esc(L().common.none)}</p>`}</div></div>
       </div>`;
     $('#drx').onclick = closeDrawer;
-    $('#logBtn').onclick = () => openOutcome(l);
-    // Calling opens the outcome form: the stage can only change with a logged result and comment.
-    $('#callBtn').addEventListener('click', () => setTimeout(() => openOutcome(l, true), 400));
+    if (!isDoctor()) {
+      $('#logBtn').onclick = () => openOutcome(l);
+      // Calling opens the outcome form: the stage can only change with a logged result and comment.
+      $('#callBtn').addEventListener('click', () => setTimeout(() => openOutcome(l, true), 400));
+    }
     $('#own').onchange = async (e) => {
       if (!e.target.value) return;
       const { error } = await sb.rpc('crm_assign', { p_lead: l.id, p_user: e.target.value });
@@ -687,12 +695,15 @@
     };
     $('#addNote').onclick = async () => {
       const body = $('#note').value.trim(); if (body.length < 1) return;
-      const { error } = await sb.from('lead_events').insert({ lead_id: l.id, author: S.me.user_id, author_name: S.me.full_name || S.me.email, kind: 'note', body });
+      const kind = isDoctor() || $('#noteMed')?.checked ? 'medical' : 'note';
+      const { error } = await sb.from('lead_events').insert({ lead_id: l.id, author: S.me.user_id, author_name: S.me.full_name || S.me.email, kind, body });
       if (error) return toast(await errText(error), true);
       await loadLeadDetail(); renderDrawer();
     };
     $$('#drawer [data-appt]').forEach((el) => { el.onclick = () => openAppt(el.dataset.appt); });
-    $$('#drawer [data-photo]').forEach((el) => { el.onclick = () => lightbox(S.photos[+el.dataset.photo]); });
+    $$('#drawer [data-photo]').forEach((el) => { el.onclick = () => viewer(items, +el.dataset.photo); });
+    const og = $('#openGal'); if (og) og.onclick = () => openGallery(l.id);
+    $('#upPh').onclick = () => openUpload(l);
   }
   function eventHTML(e) {
     const m = e.meta || {}; const L1 = L();
@@ -700,20 +711,15 @@
     if (e.kind === 'call') { head = `${L1.outcomes[m.outcome] || m.outcome}${m.from && m.to && m.from !== m.to ? ` · ${L1.stages[m.from] || m.from} → ${L1.stages[m.to] || m.to}` : ''}`; color = OUTCOME_COLOR[m.outcome] || 'var(--line)'; }
     else if (e.kind === 'appointment') { head = `${L1.apptActions[m.action] || m.action}`; color = APPT_COLOR[m.to] || 'var(--navy)'; }
     else if (e.kind === 'assignment') { head = `${L1.lead.owner} → ${e.body}`; color = 'var(--sand)'; }
+    else if (e.kind === 'medical') { head = `🩺 ${L1.lead.medicalNote}`; color = 'var(--s-qualified)'; }
+    else if (e.kind === 'photo') { head = `🖼 ${m.kind === 'follow_up' ? L1.photosView.month(m.follow_up_month) : L1.photosView.kinds[m.kind] || m.kind}`; color = 'var(--orange)'; }
     else head = e.kind === 'note' ? '📝' : e.kind;
     const extra = [];
     if (m.follow_up) extra.push(`↻ ${fmtDT(m.follow_up)}`);
     if (m.appointment_start && m.branch) extra.push(`📅 ${fmtDT(m.appointment_start, clinicTz(m.branch))} (${L1.clinicShort[m.branch]})`);
     if (e.kind === 'appointment' && m.action === 'reschedule' && m.start) extra.push(`📅 ${fmtDT(m.start)}`);
     if (m.lost_reason) extra.push(L1.lostReasons[m.lost_reason] || m.lost_reason);
-    return `<div class="ev" style="--c:${color}"><div class="h"><b>${esc(head)}</b><span>${esc(e.author_name || '—')} · ${esc(fmtDT(e.created_at))}</span></div>${e.kind === 'assignment' ? '' : `<div class="b">${esc(e.body)}</div>`}${extra.length ? `<div class="muted" style="font-size:.82rem;margin-top:4px">${extra.map(esc).join(' · ')}</div>` : ''}</div>`;
-  }
-  function lightbox(src) {
-    const el = document.createElement('div'); el.className = 'lb'; el.setAttribute('role', 'dialog');
-    el.innerHTML = `<img src="${esc(src)}" alt=""><button class="btn btn--primary btn--sm" type="button">${esc(L().common.close)}</button>`;
-    const close = () => { el.remove(); document.removeEventListener('keydown', onKey); };
-    const onKey = (e) => { if (e.key === 'Escape') close(); };
-    el.onclick = close; document.addEventListener('keydown', onKey); document.body.appendChild(el);
+    return `<div class="ev" style="--c:${color}"><div class="h"><b>${esc(head)}</b><span>${esc(e.author_name || '—')} · ${esc(fmtDT(e.created_at))}</span></div>${e.kind === 'assignment' || (e.kind === 'photo' && e.body === m.kind) ? '' : `<div class="b">${esc(e.body)}</div>`}${extra.length ? `<div class="muted" style="font-size:.82rem;margin-top:4px">${extra.map(esc).join(' · ')}</div>` : ''}</div>`;
   }
 
   // ---------------------------------------------------------------- forced call outcome
@@ -834,7 +840,7 @@
     const a = S.appts.find((x) => x.id === id); if (!a) return;
     const l = S.leads.find((x) => x.id === a.lead_id); const t = L().apptModal; const tz = clinicTz(a.branch);
     const closed = ['completed', 'cancelled', 'no_show'].includes(a.status);
-    const actions = a.status === 'completed' ? [] : closed ? ['reschedule'] : ['confirm', 'complete', 'no_show', 'reschedule', 'cancel'].filter((x) => !(x === 'confirm' && a.status === 'confirmed'));
+    const actions = isDoctor() || a.status === 'completed' ? [] : closed ? ['reschedule'] : ['confirm', 'complete', 'no_show', 'reschedule', 'cancel'].filter((x) => !(x === 'confirm' && a.status === 'confirmed'));
     const st = { action: null, date: tzYMD(new Date(a.starts_at), tz), minutes: Math.round((Date.parse(a.ends_at) - Date.parse(a.starts_at)) / MIN), slot: null };
     openModal(`<div class="modal__h"><div><h2>${esc(t.title)} — ${esc(l?.name || '—')}</h2><p>${esc(L().clinics[a.branch])} · ${esc(fmtLongDay(st.date))} · <span class="ltr">${tzHM(new Date(a.starts_at), tz)}–${tzHM(new Date(a.ends_at), tz)}</span></p></div></div>
       <form class="modal__b" id="apf" novalidate>
@@ -882,6 +888,218 @@
     };
   }
 
+  // ---------------------------------------------------------------- photos (library, gallery, compare, upload)
+  // A patient's photos: CRM uploads (before / after / follow-up / other) newest first, then the website assessment photos.
+  function photoItems(l) {
+    const crm = S.lphotos.filter((p) => p.lead_id === l.id)
+      .sort((a, b) => b.taken_on.localeCompare(a.taken_on) || b.created_at.localeCompare(a.created_at));
+    const assess = (l.photo_paths || []).filter(Boolean).map((path) => ({ path, kind: 'assessment', taken_on: l.created_at.slice(0, 10) }));
+    return [...crm, ...assess];
+  }
+  const kindLabel = (it) => (it.kind === 'follow_up' ? L().photosView.month(it.follow_up_month) : L().photosView.kinds[it.kind] || it.kind);
+  async function signPaths(paths) {
+    const now = Date.now();
+    const need = [...new Set(paths)].filter((p) => p && !(S.urls.get(p)?.exp > now + 5 * MIN));
+    for (let i = 0; i < need.length; i += 100) {
+      const { data } = await sb.storage.from('lead-photos').createSignedUrls(need.slice(i, i + 100), 3600);
+      (data || []).forEach((x) => { if (x.signedUrl) S.urls.set(x.path, { url: x.signedUrl, exp: now + 3600e3 }); });
+    }
+  }
+  const addMonths = (iso, m) => { const d = new Date(iso); d.setMonth(d.getMonth() + m); return d; };
+  // Treated patients (last completed appointment) whose 3/6/12-month follow-up photos are missing.
+  function followupsDue() {
+    const last = new Map();
+    for (const a of S.treated) if (!last.has(a.lead_id) || a.starts_at > last.get(a.lead_id).starts_at) last.set(a.lead_id, a);
+    const out = [];
+    for (const [leadId, a] of last) {
+      const l = S.leads.find((x) => x.id === leadId); if (!l) continue;
+      if (S.f.clinic !== 'all' && l.branch !== S.f.clinic) continue;
+      for (const m of FU_DUE) {
+        const due = addMonths(a.starts_at, m);
+        if (due.getTime() > Date.now()) continue;
+        if (S.lphotos.some((p) => p.lead_id === leadId && p.kind === 'follow_up' && p.follow_up_month >= m)) continue;
+        out.push({ l, m, due, treated: a.starts_at }); break;
+      }
+    }
+    return out.sort((a, b) => a.due - b.due);
+  }
+
+  VIEWS.photos = () => {
+    const P = L().photosView;
+    return { title: P.title, sub: P.sub, tools: toolsHTML({ owner: false }), body: () => {
+      const q = S.f.q.trim().toLowerCase();
+      const lastTreat = new Map(); S.treated.forEach((a) => { if (!lastTreat.has(a.lead_id) || a.starts_at > lastTreat.get(a.lead_id)) lastTreat.set(a.lead_id, a.starts_at); });
+      const rows = visibleLeads({ includeIncomplete: true }).map((l) => ({ l, items: photoItems(l), t: lastTreat.get(l.id) }))
+        .filter((r) => r.items.length || r.t)
+        .sort((a, b) => (b.items[0]?.taken_on || b.t || '').localeCompare(a.items[0]?.taken_on || a.t || ''));
+      const due = q ? [] : followupsDue();
+      const counts = (items) => PHOTO_KINDS.map((k) => [k, items.filter((x) => x.kind === k).length]).filter(([, n]) => n).map(([k, n]) => `<span class="chip">${esc(P.kinds[k])} ${n}</span>`).join('');
+      return `${q ? '' : `<div class="panel"><h3>⏰ ${esc(P.due)}<span class="ct">${due.length}</span></h3><p class="muted" style="margin:-6px 0 8px">${esc(P.dueSub)}</p><div class="list">${due.slice(0, 20).map((d) => `<div class="li"><span class="avatar">${esc(initials(d.l.name))}</span><button class="grow linklike" data-gallery="${d.l.id}"><span class="t">${esc(d.l.name)} ${flag(d.l.country)}</span><span class="s">${esc(P.month(d.m))} · ${esc(P.dueOn(fmtDate(d.due.toISOString())))} · ${esc(L().clinicShort[d.l.branch])}</span></button><button class="btn btn--navy btn--sm" data-upload="${d.l.id}" data-month="${d.m}">+ ${esc(P.upload)}</button></div>`).join('') || `<p class="empty">${esc(P.noDue)}</p>`}</div></div>`}
+        <h3 class="mt" style="font-size:1.05rem;margin-bottom:10px">${esc(P.patients)} <span class="muted" style="font-size:.85rem">(${rows.length})</span></h3>
+        <div class="pgrid">${rows.slice(0, 120).map((r) => `<button class="pcard" data-gallery="${r.l.id}"><span class="pcard__img">${r.items[0] ? `<img data-thumb="${esc(r.items[0].path)}" alt="${esc(r.l.name)}">` : '<span class="pcard__none">🖼</span>'}<span class="ph-tag">${esc(P.count(r.items.length))}</span></span><span class="pcard__b"><b>${flag(r.l.country)} ${esc(r.l.name)}</b><span class="muted">${esc(svcName(r.l.service))} · ${esc(L().clinicShort[r.l.branch])}</span>${r.t ? `<span class="muted">${esc(P.treated)}: ${esc(fmtDate(r.t, clinicTz(r.l.branch)))}</span>` : ''}<span class="pcard__chips">${counts(r.items)}</span></span></button>`).join('') || `<p class="empty">${esc(P.noPatients)}</p>`}</div>`;
+    },
+    bindBody: async () => {
+      $$('#vbody [data-gallery]').forEach((el) => { el.onclick = () => openGallery(el.dataset.gallery); });
+      $$('#vbody [data-upload]').forEach((el) => { el.onclick = () => { const l = S.leads.find((x) => x.id === el.dataset.upload); if (l) openUpload(l, { kind: 'follow_up', month: +el.dataset.month }); }; });
+      const imgs = $$('#vbody img[data-thumb]');
+      await signPaths(imgs.map((i) => i.dataset.thumb));
+      imgs.forEach((i) => { const u = S.urls.get(i.dataset.thumb)?.url; if (u) i.src = u; });
+    } };
+  };
+
+  async function openGallery(leadId) {
+    const l = S.leads.find((x) => x.id === leadId); if (!l) return;
+    const P = L().photosView;
+    const st = { filter: 'all', compare: false, picked: [] };
+    await signPaths(photoItems(l).map((x) => x.path));
+    const draw = () => {
+      const all = photoItems(l);
+      const list = st.filter === 'all' ? all : all.filter((x) => x.kind === st.filter);
+      const kinds = PHOTO_KINDS.filter((k) => all.some((x) => x.kind === k));
+      const groups = PHOTO_KINDS.filter((k) => list.some((x) => x.kind === k)).map((k) => {
+        const gi = list.filter((x) => x.kind === k);
+        return `<div class="ggroup"><div class="sec-t">${esc(P.kinds[k])} <span class="muted">(${gi.length})</span></div><div class="ggrid">${gi.map((it) => { const idx = list.indexOf(it); const picked = st.picked.includes(idx); return `<button class="gitem${picked ? ' picked' : ''}" data-i="${idx}"><img src="${esc(S.urls.get(it.path)?.url || '')}" alt="${esc(kindLabel(it))}" loading="lazy"><span class="gcap"><b>${esc(kindLabel(it))}</b> · ${esc(fmtDate(it.taken_on + 'T12:00:00Z', 'UTC'))}${it.caption ? `<br>${esc(it.caption)}` : ''}</span></button>`; }).join('')}</div></div>`;
+      }).join('');
+      $('.modal').innerHTML = `<div class="modal__h"><div><h2>🖼 ${esc(l.name)} ${flag(l.country)}</h2><p>${esc(svcName(l.service))} · ${esc(L().clinics[l.branch])} · ${esc(P.count(all.length))}</p></div></div>
+        <div class="modal__b"><div class="toolbar"><div class="chips-row"><button class="fchip" data-f="all" aria-pressed="${st.filter === 'all'}">${esc(P.all)}</button>${kinds.map((k) => `<button class="fchip" data-f="${k}" aria-pressed="${st.filter === k}">${esc(P.kinds[k])}</button>`).join('')}</div></div>
+        ${st.compare ? `<p class="notice">↔ ${esc(P.compareHint)} (${st.picked.length}/2)</p>` : ''}
+        ${groups || `<p class="empty">${esc(L().lead.noPhotos)}</p>`}</div>
+        <div class="modal__f"><button class="btn btn--ghost btn--sm spacer" id="gCompare" aria-pressed="${st.compare}"${all.length < 2 ? ' disabled' : ''}>↔ ${esc(P.compare)}</button><button class="btn btn--navy btn--sm" id="gUpload">+ ${esc(P.upload)}</button><button class="btn btn--ghost btn--sm" data-close>${esc(L().common.close)}</button></div>`;
+      $$('.modal [data-f]').forEach((b) => { b.onclick = () => { st.filter = b.dataset.f; st.picked = []; draw(); }; });
+      $$('.modal [data-i]').forEach((b) => {
+        b.onclick = () => {
+          const i = +b.dataset.i;
+          if (!st.compare) return viewer(list, i);
+          st.picked = st.picked.includes(i) ? st.picked.filter((x) => x !== i) : [...st.picked, i].slice(-2);
+          if (st.picked.length === 2) { const [a, c] = st.picked.map((x) => list[x]); st.picked = []; st.compare = false; draw(); return compareView(a, c); }
+          draw();
+        };
+      });
+      $('#gCompare').onclick = () => { st.compare = !st.compare; st.picked = []; draw(); };
+      $('#gUpload').onclick = () => openUpload(l, { after: () => openGallery(l.id) });
+    };
+    openModal('<div></div>');
+    $('.modal').classList.add('modal--wide');
+    draw();
+  }
+
+  // Full-screen viewer with previous/next, keyboard and swipe.
+  function viewer(items, index) {
+    let i = index;
+    const el = document.createElement('div'); el.className = 'lb'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true');
+    const P = L().photosView; const rtl = L().dir === 'rtl';
+    const draw = () => {
+      const it = items[i];
+      el.innerHTML = `<figure class="lb__fig"><img src="${esc(S.urls.get(it.path)?.url || '')}" alt="${esc(kindLabel(it))}"><figcaption><b>${esc(kindLabel(it))}</b> · ${esc(fmtDate(it.taken_on + 'T12:00:00Z', 'UTC'))}${it.caption ? ` · ${esc(it.caption)}` : ''}${it.uploaded_name ? ` · ${esc(P.by)} ${esc(it.uploaded_name)}` : ''} <span class="ltr">(${i + 1}/${items.length})</span></figcaption></figure>
+        <button class="lb__btn lb__x" data-x aria-label="${esc(L().common.close)}">✕</button>
+        ${items.length > 1 ? `<button class="lb__btn lb__prev" data-prev aria-label="${esc(L().common.prev)}">${rtl ? '›' : '‹'}</button><button class="lb__btn lb__next" data-next aria-label="${esc(L().common.next)}">${rtl ? '‹' : '›'}</button>` : ''}
+        ${isAdmin() && it.id ? `<button class="btn btn--danger btn--sm lb__del" data-del>${esc(P.del)}</button>` : ''}`;
+    };
+    const move = (d) => { i = (i + d + items.length) % items.length; draw(); };
+    const close = () => { el.remove(); document.removeEventListener('keydown', key); };
+    const key = (e) => { if (e.key === 'Escape') close(); if (e.key === 'ArrowRight') move(rtl ? -1 : 1); if (e.key === 'ArrowLeft') move(rtl ? 1 : -1); };
+    el.addEventListener('click', async (e) => {
+      if (e.target === el || e.target.closest('[data-x]')) return close();
+      if (e.target.closest('[data-prev]')) return move(-1);
+      if (e.target.closest('[data-next]')) return move(1);
+      if (e.target.closest('[data-del]')) {
+        const it = items[i]; if (!window.confirm(P.delConfirm)) return;
+        const { error } = await sb.from('lead_photos').delete().eq('id', it.id);
+        if (error) return toast(await errText(error), true);
+        await sb.storage.from('lead-photos').remove([it.path]);
+        S.lphotos = S.lphotos.filter((x) => x.id !== it.id); toast(P.deleted); close();
+        if ($('.modal--wide')) openGallery(it.lead_id); if (S.open) renderDrawer(); refreshBody();
+      }
+    });
+    let x0 = null;
+    el.addEventListener('touchstart', (e) => { x0 = e.touches[0].clientX; }, { passive: true });
+    el.addEventListener('touchend', (e) => { if (x0 == null) return; const dx = e.changedTouches[0].clientX - x0; if (Math.abs(dx) > 50) move((dx < 0) !== rtl ? 1 : -1); x0 = null; });
+    document.addEventListener('keydown', key);
+    draw(); document.body.appendChild(el);
+  }
+
+  function compareView(a, b) {
+    const [x, y] = [a, b].sort((p, q) => p.taken_on.localeCompare(q.taken_on));
+    const el = document.createElement('div'); el.className = 'lb lb--compare'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true');
+    const fig = (it) => `<figure class="lb__fig"><img src="${esc(S.urls.get(it.path)?.url || '')}" alt="${esc(kindLabel(it))}"><figcaption><b>${esc(kindLabel(it))}</b> · ${esc(fmtDate(it.taken_on + 'T12:00:00Z', 'UTC'))}</figcaption></figure>`;
+    el.innerHTML = `<div class="cmp">${fig(x)}${fig(y)}</div><button class="lb__btn lb__x" aria-label="${esc(L().common.close)}">✕</button>`;
+    const close = () => { el.remove(); document.removeEventListener('keydown', key); };
+    const key = (e) => { if (e.key === 'Escape') close(); };
+    el.addEventListener('click', (e) => { if (e.target === el || e.target.closest('.lb__x')) close(); });
+    document.addEventListener('keydown', key); document.body.appendChild(el);
+  }
+
+  // Resize to max 2400 px and re-encode as JPEG: smaller uploads and no EXIF/GPS metadata.
+  async function prepImage(file) {
+    const ok = ['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif'];
+    const ext0 = (file.name.split('.').pop() || '').toLowerCase();
+    if (!ok.includes(file.type) && !['heic', 'heif'].includes(ext0)) throw new Error('badType');
+    try {
+      const bmp = await createImageBitmap(file);
+      const k = Math.min(1, 2400 / Math.max(bmp.width, bmp.height));
+      const c = document.createElement('canvas'); c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+      c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height); bmp.close?.();
+      const blob = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.86));
+      if (!blob) throw new Error('encode');
+      return { blob, ext: 'jpg', type: 'image/jpeg' };
+    } catch {
+      // Browser cannot decode (e.g. HEIC outside Safari): upload the original if it fits the bucket rules.
+      if (file.size > 10 * 1024 * 1024) throw new Error('tooLarge');
+      const type = ok.includes(file.type) ? file.type : 'image/heic';
+      return { blob: file, ext: { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/heic': 'heic', 'image/heif': 'heif' }[type], type };
+    }
+  }
+
+  function openUpload(l, opts = {}) {
+    const P = L().photosView;
+    const today = new Date().toISOString().slice(0, 10);
+    openModal(`<div class="modal__h"><div><h2>${esc(P.uploadTitle)} — ${esc(l.name)}</h2><p>${esc(svcName(l.service))} · ${esc(L().clinics[l.branch])}</p></div></div>
+      <form class="modal__b" id="upf" novalidate>
+        <div class="row2"><div class="field"><label for="upk">${esc(P.kind)}</label><select class="select" id="upk">${['before', 'after', 'follow_up', 'other'].map((k) => `<option value="${k}"${(opts.kind || 'before') === k ? ' selected' : ''}>${esc(P.kinds[k])}</option>`).join('')}</select></div>
+          <div class="field" id="upmw"><label for="upm">${esc(P.followMonth)}</label><select class="select" id="upm">${FU_MONTHS.map((m) => `<option value="${m}"${(opts.month || 3) === m ? ' selected' : ''}>${esc(P.month(m))}</option>`).join('')}</select></div></div>
+        <div class="row2"><div class="field"><label for="upd">${esc(P.takenOn)}</label><input class="input" type="date" id="upd" value="${today}" max="${today}"></div>
+          <div class="field"><label for="upc">${esc(P.caption)}</label><input class="input" id="upc" maxlength="300"></div></div>
+        <div class="field"><label for="upfiles">${esc(P.files)}</label><input class="input" type="file" id="upfiles" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif" multiple><span class="hint">${esc(P.filesHint)}</span></div>
+        <div class="upprev" id="upprev"></div>
+        <p class="form-err" id="uperr" role="alert"></p><p class="muted" id="upstat"></p>
+      </form>
+      <div class="modal__f"><span class="spacer"></span><button class="btn btn--ghost" type="button" data-close>${esc(L().common.cancel)}</button><button class="btn btn--primary" type="submit" form="upf" id="upgo">${esc(P.upload)}</button></div>`);
+    const syncKind = () => { $('#upmw').hidden = $('#upk').value !== 'follow_up'; };
+    $('#upk').onchange = syncKind; syncKind();
+    $('#upfiles').onchange = () => {
+      $('#upprev').innerHTML = Array.from($('#upfiles').files).slice(0, 12).map((f) => `<span class="chip">${esc(f.name.slice(0, 28))} · ${(f.size / 1048576).toFixed(1)} MB</span>`).join('');
+    };
+    $('#upf').onsubmit = async (e) => {
+      e.preventDefault();
+      const files = Array.from($('#upfiles').files);
+      if (!files.length) { $('#uperr').textContent = P.noFiles; return; }
+      const kind = $('#upk').value, month = kind === 'follow_up' ? Number($('#upm').value) : null;
+      const taken = $('#upd').value || today, caption = $('#upc').value.trim() || null;
+      $('#upgo').disabled = true; $('#uperr').textContent = '';
+      let done = 0;
+      for (const [n, f] of files.entries()) {
+        $('#upstat').textContent = P.uploading(n + 1, files.length);
+        try {
+          const img = await prepImage(f);
+          const path = `${l.id}/crm/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${img.ext}`;
+          const up = await sb.storage.from('lead-photos').upload(path, img.blob, { contentType: img.type, upsert: false });
+          if (up.error) throw up.error;
+          const { data: row, error } = await sb.from('lead_photos').insert({ lead_id: l.id, path, kind, follow_up_month: month, taken_on: taken, caption, uploaded_by: S.me.user_id, uploaded_name: S.me.full_name || S.me.email }).select().single();
+          if (error) throw error;
+          S.lphotos.unshift(row); done++;
+        } catch (err) {
+          $('#uperr').textContent = P[err.message] || await errText(err);
+        }
+      }
+      $('#upgo').disabled = false; $('#upstat').textContent = '';
+      if (!done) return;
+      toast(P.uploaded(done)); closeModal();
+      if (S.open === l.id) { await loadLeadDetail(); renderDrawer(); }
+      refreshBody();
+      opts.after?.();
+    };
+  }
+
   // ---------------------------------------------------------------- modal
   function openModal(html, { dismissable = true } = {}) {
     closeModal();
@@ -889,12 +1107,12 @@
     w.innerHTML = `<div class="modal" role="dialog" aria-modal="true">${html}</div>`;
     $('#modal-root').appendChild(w);
     w.addEventListener('click', (e) => { if (e.target.closest('[data-close]') || (dismissable && e.target === w)) closeModal(); });
-    w._key = (e) => { if (e.key === 'Escape' && dismissable) closeModal(); };
+    w._key = (e) => { if (e.key === 'Escape' && dismissable && !$('.lb')) closeModal(); };
     document.addEventListener('keydown', w._key);
     const first = w.querySelector('input:not([type=hidden]), select, textarea, button'); if (first && dismissable) first.focus();
   }
   function closeModal() { $$('.modal-wrap').forEach((w) => { document.removeEventListener('keydown', w._key); w.remove(); }); }
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('.modal-wrap') && S.open) closeDrawer(); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('.modal-wrap') && !$('.lb') && S.open) closeDrawer(); });
 
   // ---------------------------------------------------------------- timers
   let tick, poll;

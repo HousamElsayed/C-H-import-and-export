@@ -15,6 +15,20 @@ Published by GitHub Pages at `/C-H-import-and-export/crm/` (not indexed: `noinde
 - Edge functions: `crm-admin` (staff accounts, admin only) and `crm-daily` (daily schedule + 1-hour SLA
   alerts to Telegram; called by `pg_cron` with a Vault-held secret).
 
+## Roles
+- **Admin** — everything, both clinics; manages team, settings, campaigns; can delete photos.
+- **Sales coordinator** — their clinic's clients: calls, outcomes, bookings, notes, photo uploads.
+- **Doctor** — their clinic's patient files and photos (read), medical notes, photo uploads. Cannot change
+  stages, book, assign or edit sales fields (enforced in the database). Lands on the Photos tab.
+
+## Photos
+- Website assessment photos stay in `leads.photo_paths`; CRM uploads go to the same private bucket under
+  `<lead_id>/crm/…` with metadata in `lead_photos` (before / after / follow-up month / other, date, caption).
+- Uploads are resized to max 2400 px and re-encoded as JPEG in the browser, which removes EXIF/GPS data.
+- Photos tab: search any patient, gallery by type, side-by-side compare, and a "follow-up photos due" list
+  (completed treatment + 3 / 6 / 12 months without follow-up photos).
+- Every upload is written to the patient's timeline. Only admins can delete photos.
+
 ## Schedules (pg_cron)
 - `crm-daily-schedule` — 05:00 UTC (08:00 Istanbul): today's reservations per clinic → admin Telegram.
 - `crm-sla-check` — every 10 min: new requests with no reply after 60 min → clinic Telegram.
