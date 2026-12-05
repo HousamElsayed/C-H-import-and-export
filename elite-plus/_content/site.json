@@ -37,7 +37,7 @@
   "integrations": {
     "leadEndpoint": "https://wrkotkzgdzlpbbsgcoug.supabase.co/functions/v1/leads",
     "uploadUrlEndpoint": "https://wrkotkzgdzlpbbsgcoug.supabase.co/functions/v1/leads/upload-url",
-    "turnstileSiteKey": "0x4AAAAAAFYvtgAPB2iHeN28",
+    "turnstileSiteKey": "0x4AAAAAAGhlmgpA3s18XNqo",
     "gtmId": null,
     "metaPixelId": null,
     "clarityId": null,
