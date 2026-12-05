@@ -42,6 +42,10 @@ jobs:
       - name: Elite+ exchange rates
         run: node elite-plus/_src/rates.mjs
       - name: Elite+ build
+        # GitHub Pages mirror keeps its old sub-path; the live site is built by Cloudflare Pages for eliteplusclinic.com.
+        env:
+          ELITE_ORIGIN: https://housamelsayed.github.io
+          ELITE_BASE_PATH: /C-H-import-and-export/elite-plus
         run: node elite-plus/_src/build.mjs
       - name: Setup Pages
         uses: actions/configure-pages@v5

@@ -2,7 +2,7 @@
 window.CRM_CONFIG = {
   supabaseUrl: 'https://wrkotkzgdzlpbbsgcoug.supabase.co',
   supabaseKey: 'sb_publishable_nMFvtOnRa5kxStg9JyelLA_B-5tWz0R',
-  siteUrl: 'https://housamelsayed.github.io/C-H-import-and-export/elite-plus',
+  siteUrl: 'https://eliteplusclinic.com',
   slaMinutes: 60,
   currency: 'EGP',
   refreshSeconds: 60,

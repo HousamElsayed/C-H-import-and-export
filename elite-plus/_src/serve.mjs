@@ -16,7 +16,7 @@ const TYPES = { '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 
 
 http.createServer((req, res) => {
   const url = decodeURIComponent(req.url.split('?')[0]);
-  if (url === '/' || url === BASE) { res.writeHead(302, { Location: `${BASE}/` }); return res.end(); }
+  if (BASE && (url === '/' || url === BASE)) { res.writeHead(302, { Location: `${BASE}/` }); return res.end(); }
   if (!url.startsWith(BASE + '/')) { res.writeHead(404); return res.end('Not found'); }
   let file = path.join(SITE, url.slice(BASE.length));
   const rel = path.relative(SITE, file);

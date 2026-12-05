@@ -1,7 +1,7 @@
 {
   "_readme": "Site-wide settings. Clinic facts live in company.json and branches/*.json. Never replace null with an estimate.",
-  "origin": "https://housamelsayed.github.io",
-  "basePath": "/C-H-import-and-export/elite-plus",
+  "origin": "https://eliteplusclinic.com",
+  "basePath": "",
   "defaultLang": "en",
   "languages": [
     "en",

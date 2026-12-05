@@ -38,6 +38,9 @@ const branchBy = (slug) => BRANCHES.find((b) => b.slug === slug);
 // Local/E2E overrides (never committed into content): ELITE_LEAD_ENDPOINT, ELITE_UPLOAD_ENDPOINT
 if (process.env.ELITE_LEAD_ENDPOINT) cfg.integrations.leadEndpoint = process.env.ELITE_LEAD_ENDPOINT;
 if (process.env.ELITE_UPLOAD_ENDPOINT) cfg.integrations.uploadUrlEndpoint = process.env.ELITE_UPLOAD_ENDPOINT;
+// Hosting overrides: the GitHub Pages mirror builds under its old sub-path; the domain build uses site.json.
+if (process.env.ELITE_ORIGIN) cfg.site.origin = process.env.ELITE_ORIGIN;
+if (process.env.ELITE_BASE_PATH !== undefined) cfg.site.basePath = process.env.ELITE_BASE_PATH;
 const LANGS = cfg.site.languages;
 const DEF = cfg.site.defaultLang;
 const I = Object.fromEntries(LANGS.map((l) => [l, JSON.parse(read(`_src/i18n/${l}.json`))]));
