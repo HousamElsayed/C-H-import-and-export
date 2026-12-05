@@ -340,3 +340,15 @@ tbody tr[data-lead]:hover, tbody tr[data-camp]:hover, tbody tr[data-staff]:hover
   .print-only { display: block !important; }
 }
 .print-only { display: none; }
+
+/* Excel import */
+.imp-map { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0 12px; }
+.imp-map .field { margin-bottom: 10px; }
+.imp-sum { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
+.imp-sum .chip.good { color: var(--good); } .imp-sum .chip.bad, .imp-t .bad { color: var(--bad); }
+.imp-t td, .imp-t th { padding: 6px 10px; font-size: 13px; }
+.imp-t tr.imp-bad td { background: color-mix(in srgb, var(--bad) 7%, transparent); }
+.imp-note { max-width: 220px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.imp-done { display: flex; align-items: baseline; gap: 12px; margin: 8px 0 12px; }
+.imp-done .big { font-size: 44px; font-weight: 800; color: var(--navy); line-height: 1; }
+@media (max-width: 720px) { .imp-map { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

@@ -82,7 +82,7 @@
   const apptPill = (s) => `<span class="pill" style="--c:${APPT_COLOR[s] || 'var(--muted)'}">${esc(L().appt[s] || s)}</span>`;
 
   function slaInfo(l) {
-    if (l.status !== 'new' || l.is_partial || l.first_response_at) return null;
+    if (l.status !== 'new' || l.is_partial || l.first_response_at || l.source === 'import') return null;
     const age = Date.now() - Date.parse(l.created_at); const left = SLA * MIN - age;
     if (left > 15 * MIN) return { cls: 'ok', txt: L().lead.dueIn(dur(left)), over: false };
     if (left > 0) return { cls: 'due', txt: L().lead.dueIn(dur(left)), over: false };
@@ -91,7 +91,7 @@
   // Conversion = reservations ÷ all requests received 30–90 days ago (old enough for the outcome to be known).
   // closeRate = reservations ÷ requests already closed (reserved or lost) in the same window.
   function conversion(leads) {
-    const m = leads.filter((l) => { const age = Date.now() - Date.parse(l.created_at); return age >= 30 * DAY && age < 90 * DAY && l.status !== 'partial' && l.status !== 'spam'; });
+    const m = leads.filter((l) => { const age = Date.now() - Date.parse(l.created_at); return age >= 30 * DAY && age < 90 * DAY && l.status !== 'partial' && l.status !== 'spam' && l.source !== 'import'; });
     const booked = m.filter((l) => l.status === 'booked').length;
     const closed = m.filter((l) => l.status === 'booked' || l.status === 'lost').length;
     return { n: m.length, booked, pct: m.length ? Math.round((booked / m.length) * 100) : null, close: closed ? Math.round((booked / closed) * 100) : null };
@@ -207,12 +207,23 @@
   sb.auth.onAuthStateChange((event) => { if (event === 'SIGNED_OUT') { stopTimers(); renderLogin(); } });
 
   // ---------------------------------------------------------------- data
+  // PostgREST returns at most 1000 rows per request → page through (cap 20 000).
+  async function allLeads() {
+    const out = [];
+    for (let from = 0; from < 20000; from += 1000) {
+      const r = await sb.from('leads').select(LEAD_COLS).order('created_at', { ascending: false }).order('id').range(from, from + 999);
+      if (r.error) return r;
+      out.push(...r.data);
+      if (r.data.length < 1000) break;
+    }
+    return { data: out };
+  }
   async function loadAll() {
     const since = new Date(Date.now() - 60 * DAY).toISOString();
     const until = new Date(Date.now() + 400 * DAY).toISOString();
     const res = await Promise.all([
       sb.rpc('crm_staff_directory'),
-      sb.from('leads').select(LEAD_COLS).order('created_at', { ascending: false }).limit(3000),
+      allLeads(),
       sb.from('appointments').select('*').gte('starts_at', since).lte('starts_at', until).order('starts_at'),
       sb.from('clinics').select('*').order('sort_order'),
       sb.from('clinic_hours').select('*'),
@@ -363,7 +374,10 @@
   // ---------------------------------------------------------------- clients (board)
   VIEWS.clients = () => {
     const t = L().clientsView;
-    return { title: t.title, sub: t.sub, tools: toolsHTML({ incomplete: true }), body: () => {
+    return { title: t.title, sub: t.sub, tools: toolsHTML({ incomplete: true }),
+      actions: canImport() ? `<button class="btn btn--navy btn--sm" id="impBtn">⇪ ${esc(L().importView.button)}</button>` : '',
+      bind: () => { const b = $('#impBtn'); if (b) b.onclick = () => openImport(); },
+      body: () => {
       const leads = visibleLeads();
       const cols = (S.f.incomplete ? ['partial', ...BOARD] : BOARD);
       return `<div class="board">${cols.map((st) => {
@@ -666,7 +680,7 @@
     const sla = slaInfo(l);
     const camp = S.campaigns.find((c) => c.id === l.campaign_id);
     const canAssign = S.staff.filter((x) => x.active && x.role !== 'doctor' && (x.role === 'admin' || x.branch === l.branch));
-    const ans = Object.entries(l.answers || {}).map(([k, v]) => `<dt>${esc(L().answers[k] || k.replace(/^q_/, '').replace(/_/g, ' '))}</dt><dd>${esc(L().answers[v] || (typeof v === 'string' ? v.replace(/^norwood-/, 'Norwood ').replace(/^ludwig-/, 'Ludwig ') : JSON.stringify(v)))}</dd>`).join('');
+    const ans = Object.entries(l.answers || {}).filter(([k]) => k !== 'import').map(([k, v]) => `<dt>${esc(L().answers[k] || k.replace(/^q_/, '').replace(/_/g, ' '))}</dt><dd>${esc(L().answers[v] || (typeof v === 'string' ? v.replace(/^norwood-/, 'Norwood ').replace(/^ludwig-/, 'Ludwig ') : JSON.stringify(v)))}</dd>`).join('');
     const phoneDigits = (l.phone || '').replace(/[^\d]/g, '');
     const items = photoItems(l);
     d.innerHTML = `<div class="dr__h"><div class="dr__top"><div><div class="dr__nm">${flag(l.country)} ${esc(l.name)}</div><div class="dr__sub">${esc(svcName(l.service))} · ${esc(L().clinics[l.branch])}</div></div><button class="dr__x" id="drx" aria-label="${esc(L().common.close)}">✕</button></div>
@@ -696,6 +710,7 @@
         <div class="panel"><div class="sec-t">📅 ${esc(t.appointments)}</div>${appts.map((a) => { const tz = clinicTz(a.branch); return `<button class="appt-row" data-appt="${a.id}"><span class="grow"><b>${esc(fmtDate(a.starts_at, tz))}</b> · <span class="ltr tnum">${tzHM(new Date(a.starts_at), tz)}–${tzHM(new Date(a.ends_at), tz)}</span><div class="muted">${esc(L().clinics[a.branch])}</div></span>${apptPill(a.status)}</button>`; }).join('') || `<p class="empty">${esc(t.noAppts)}</p>`}</div>
         <div class="panel"><div class="sec-t">🖼 ${esc(t.photos)} (${items.length})<span class="sec-t__act">${items.length ? `<button class="btn btn--ghost btn--sm" id="openGal">${esc(L().photosView.openGallery)}</button>` : ''}<button class="btn btn--navy btn--sm" id="upPh">+ ${esc(L().photosView.upload)}</button></span></div>${items.length ? (loading ? `<p class="empty">${esc(L().common.loading)}</p>` : `<div class="photos">${items.slice(0, 8).map((it, i) => `<button class="photo" data-photo="${i}"><img src="${esc(S.urls.get(it.path)?.url || '')}" alt="${esc(kindLabel(it))}" loading="lazy"><span class="ph-tag">${esc(kindLabel(it))}</span></button>`).join('')}</div>`) : `<p class="empty">${esc(t.noPhotos)}</p>`}</div>
         ${ans ? `<div class="panel"><div class="sec-t">${esc(t.answers)}</div><dl class="answers">${ans}</dl></div>` : ''}
+        ${l.answers?.import ? `<div class="panel"><div class="sec-t">⇪ ${esc(L().importView.fromFile)}</div><dl class="answers"><dt>${esc(L().importView.file)}</dt><dd>${esc(l.answers.import.file || '—')} · #${esc(l.answers.import.row ?? '')}</dd>${Object.entries(l.answers.import.extra || {}).map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl></div>` : ''}
         <div class="panel"><div class="sec-t">🕑 ${esc(t.timeline)}</div>
           <div class="noteform"><textarea class="textarea" id="note" placeholder="${esc(isDoctor() ? t.medicalPh : t.addNote)}" maxlength="4000"></textarea><button class="btn btn--navy btn--sm" id="addNote">${esc(isDoctor() ? t.addMedical : t.addNoteBtn)}</button></div>
           ${isAdmin() ? `<label class="chk" style="margin-top:8px"><input type="checkbox" id="noteMed"> 🩺 ${esc(t.asMedical)}</label>` : ''}
@@ -1131,6 +1146,210 @@
       refreshBody();
       opts.after?.();
     };
+  }
+
+  // ---------------------------------------------------------------- import old leads (Excel / CSV)
+  const canImport = () => !!S.me && (isAdmin() || (S.me.role === 'coordinator' && BRANCHES.includes(S.me.branch)));
+  const IMP_FIELDS = ['name', 'phone', 'email', 'service', 'status', 'created', 'notes', 'country'];
+  const IMP_MAX = 5000, IMP_CHUNK = 500;
+  const arNorm = (s) => String(s ?? '').replace(/[٠-٩]/g, (d) => d.charCodeAt(0) - 1632).replace(/[۰-۹]/g, (d) => d.charCodeAt(0) - 1776);
+  const hdrKey = (s) => arNorm(s).toLowerCase().replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي').replace(/[ً-ْـ]/g, '').replace(/[^a-z0-9؀-ۿ]/g, '');
+  const IMP_SYN = {
+    name: ['name', 'fullname', 'clientname', 'patientname', 'customername', 'customer', 'client', 'patient', 'الاسم', 'اسم', 'اسمالعميل', 'اسمالمريض', 'العميل', 'المريض', 'الاسمبالكامل', 'الاسمالكامل'],
+    phone: ['phone', 'mobile', 'mobilenumber', 'phonenumber', 'phoneno', 'tel', 'telephone', 'whatsapp', 'whatsappnumber', 'number', 'cell', 'contact', 'رقم', 'الرقم', 'رقمالهاتف', 'الهاتف', 'هاتف', 'الموبايل', 'موبايل', 'رقمالموبايل', 'تليفون', 'التليفون', 'رقمالتليفون', 'جوال', 'الجوال', 'رقمالجوال', 'واتساب', 'واتس', 'رقمالواتس', 'رقمالواتساب', 'محمول', 'المحمول'],
+    email: ['email', 'emailaddress', 'mail', 'البريد', 'الايميل', 'ايميل', 'البريدالالكتروني'],
+    service: ['service', 'procedure', 'treatment', 'operation', 'interest', 'interestedin', 'الخدمه', 'العمليه', 'نوعالعمليه', 'الاجراء', 'نوعالخدمه', 'العلاج', 'الخدمهالمطلوبه'],
+    status: ['status', 'stage', 'state', 'leadstatus', 'الحاله', 'المرحله', 'الوضع', 'حالهالعميل'],
+    created: ['date', 'createdat', 'created', 'datecreated', 'leaddate', 'createddate', 'التاريخ', 'تاريخ', 'تاريخالتسجيل', 'تاريخالطلب', 'تاريخالتواصل', 'تاريخالاضافه'],
+    notes: ['notes', 'note', 'comment', 'comments', 'remarks', 'feedback', 'ملاحظات', 'ملاحظه', 'تعليق', 'التعليق', 'الملاحظات', 'التعليقات'],
+    country: ['country', 'nationality', 'الدوله', 'البلد', 'الجنسيه'],
+  };
+  const IMP_STAGE = [
+    ['lost', ['notinterested', 'غيرمهتم', 'lost', 'cancel', 'ملغي', 'الغاء', 'مرفوض', 'رفض', 'لايرغب', 'خساره', 'مفقود', 'غيرمناسب', 'wrongnumber', 'رقمخطا']],
+    ['booked', ['booked', 'reserved', 'done', 'operated', 'completed', 'تمالحجز', 'محجوز', 'حجز', 'تمتالعمليه', 'عملالعمليه', 'تمالعلاج']],
+    ['qualified', ['qualified', 'interested', 'hot', 'مهتم', 'مؤهل', 'محتمل', 'مهتمجدا']],
+    ['contacted', ['contacted', 'followup', 'noanswer', 'تمالتواصل', 'تواصل', 'متابعه', 'لميرد', 'مردش', 'فيانتظار']],
+    ['new', ['new', 'جديد', 'لميتمالتواصل']],
+  ];
+  const PHONE_CC = { 20: 'EG', 90: 'TR', 966: 'SA', 971: 'AE', 965: 'KW', 974: 'QA', 973: 'BH', 968: 'OM', 962: 'JO', 961: 'LB', 964: 'IQ', 963: 'SY', 970: 'PS', 218: 'LY', 249: 'SD', 212: 'MA', 216: 'TN', 213: 'DZ', 49: 'DE', 44: 'GB', 33: 'FR', 34: 'ES', 39: 'IT', 31: 'NL', 1: 'US', 7: 'RU' };
+
+  // Local numbers → E.164. Egypt mobiles 01x…, Türkiye mobiles 05x…; international numbers kept (00 → +).
+  function normPhone(raw) {
+    const parts = arNorm(raw).split(/[\/,;|\n]+|\s{2,}/).map((p) => p.trim()).filter((p) => p.replace(/\D/g, '').length >= 8);
+    if (!parts.length) return { phone: null, others: [] };
+    const fix = (p) => {
+      let d = p.replace(/[^\d+]/g, '');
+      if (d.startsWith('00')) d = '+' + d.slice(2);
+      if (d.startsWith('+')) return /^\+[1-9]\d{7,14}$/.test(d) ? d.replace(/^\+20 ?0/, '+20') : null;
+      if (/^01[0125]\d{8}$/.test(d)) return '+20' + d.slice(1);
+      if (/^1[0125]\d{8}$/.test(d)) return '+20' + d;
+      if (/^05\d{9}$/.test(d)) return '+90' + d.slice(1);
+      if (/^5\d{9}$/.test(d)) return '+90' + d;
+      if (/^0/.test(d)) return null;                       // other local numbers: country unknown
+      return /^[1-9]\d{10,14}$/.test(d) ? '+' + d : null;   // written with country code but without +
+    };
+    return { phone: fix(parts[0]), others: parts.slice(1).map(fix).filter(Boolean) };
+  }
+  const ccOf = (phone) => { const d = phone.slice(1); for (const n of [3, 2, 1]) { const c = PHONE_CC[d.slice(0, n)]; if (c) return c; } return null; };
+  function normDate(raw) {
+    const s = arNorm(raw).trim(); if (!s) return null;
+    let m = s.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/);
+    let y, mo, d;
+    if (m) [y, mo, d] = [+m[1], +m[2], +m[3]];
+    else if ((m = s.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{2,4})/))) {
+      let a = +m[1], b = +m[2]; y = +m[3]; if (y < 100) y += 2000;
+      if (b > 12 && a <= 12) [a, b] = [b, a];             // m/d/y written US style
+      [d, mo] = [a, b];                                    // default: day/month/year (Egypt)
+    } else if (/^\d{5}(\.\d+)?$/.test(s) && +s > 30000 && +s < 80000) return new Date(Math.round((+s - 25569) * DAY)).toISOString().slice(0, 10);
+    else return null;
+    if (mo < 1 || mo > 12 || d < 1 || d > 31 || y < 2000) return null;
+    const iso = `${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+    return Number.isNaN(Date.parse(iso)) ? null : iso;
+  }
+  function normStage(raw, def) {
+    const k = hdrKey(raw); if (!k) return def;
+    for (const [st, words] of IMP_STAGE) if (words.some((w) => k === w || k.includes(w))) return st;
+    return def;
+  }
+  function autoMap(headers, data) {
+    const keys = headers.map(hdrKey); const map = {}; const used = new Set();
+    for (const f of IMP_FIELDS) {
+      const syn = IMP_SYN[f];
+      let i = keys.findIndex((k, j) => !used.has(j) && syn.includes(k));
+      if (i < 0) i = keys.findIndex((k, j) => !used.has(j) && k.length >= 3 && syn.some((w) => w.length >= 4 && k.includes(w)));
+      if (i >= 0) { map[f] = i; used.add(i); } else map[f] = -1;
+    }
+    if (map.phone < 0) {                                   // no phone header → the column that looks like phone numbers
+      const sample = data.slice(0, 30);
+      const i = headers.findIndex((_, j) => !used.has(j) && sample.filter((r) => arNorm(r[j]).replace(/\D/g, '').length >= 8).length >= sample.length * 0.6);
+      if (i >= 0) map.phone = i;
+    }
+    return map;
+  }
+  function buildRows(st) {
+    const seen = new Set();
+    return st.data.map((r, n) => {
+      const get = (f) => (st.map[f] >= 0 ? String(r[st.map[f]] ?? '').trim() : '');
+      const { phone, others } = normPhone(get('phone'));
+      const extra = {};
+      st.headers.forEach((h, j) => { if (!Object.values(st.map).includes(j) && String(r[j] ?? '').trim() && Object.keys(extra).length < 20) extra[String(h || `#${j + 1}`).slice(0, 60)] = String(r[j]).trim().slice(0, 200); });
+      if (others.length) extra[L().importView.otherPhones] = others.join(' / ');
+      const cc = (get('country').match(/^[A-Za-z]{2}$/) ? get('country').toUpperCase() : null) || (phone && ccOf(phone)) || null;
+      const row = { name: get('name').replace(/\s+/g, ' ').slice(0, 120), phone, email: get('email'), service: get('service'), status: normStage(get('status'), st.def), created: normDate(get('created')), notes: get('notes'), country: cc, extra };
+      let issue = null;
+      if (row.name.length < 2) issue = 'NAME'; else if (!phone) issue = 'PHONE'; else if (seen.has(phone)) issue = 'DUP_FILE';
+      if (phone) seen.add(phone);
+      return { n: n + 2, row, issue, raw: r };                // n = spreadsheet row number (header is row 1)
+    });
+  }
+
+  async function openImport() {
+    const t = L().importView;
+    const st = { branch: isAdmin() ? (S.f.clinic !== 'all' && BRANCHES.includes(S.f.clinic) ? S.f.clinic : 'rehab') : S.me.branch, def: 'new', file: null, headers: [], data: [], map: {}, rows: [], res: null };
+    const { data: hist } = await sb.from('lead_imports').select('*').order('created_at', { ascending: false }).limit(8);
+    openModal(`<div class="modal__h"><div><h2>${esc(t.title)}</h2><p>${esc(t.sub)}</p></div></div><div class="modal__b" id="impb"></div><div class="modal__f" id="impf"></div>`, { dismissable: false });
+    $('.modal').classList.add('modal--wide');
+    const issueTxt = (k) => t.issues[k] || k;
+
+    const step1 = () => {
+      $('#impb').innerHTML = `
+        <div class="row2"><div class="field"><label for="ibr">${esc(t.branch)}</label><select class="select" id="ibr"${isAdmin() ? '' : ' disabled'}>${BRANCHES.map((b) => `<option value="${b}"${st.branch === b ? ' selected' : ''}>${esc(L().clinics[b])}</option>`).join('')}</select><span class="hint">${esc(t.branchHint)}</span></div>
+          <div class="field"><label for="idef">${esc(t.defStage)}</label><select class="select" id="idef">${['new', 'contacted', 'qualified', 'booked', 'lost'].map((s) => `<option value="${s}"${st.def === s ? ' selected' : ''}>${esc(L().stages[s])}</option>`).join('')}</select><span class="hint">${esc(t.defStageHint)}</span></div></div>
+        <div class="field"><label for="ifile">${esc(t.file)}</label><input class="input" type="file" id="ifile" accept=".xlsx,.xlsm,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv"><span class="hint">${esc(t.fileHint)}</span></div>
+        <p class="muted"><button class="linkbtn" type="button" id="itpl">⤓ ${esc(t.template)}</button> — ${esc(t.templateHint)}</p>
+        <p class="form-err" id="ierr" role="alert"></p>
+        ${(hist || []).length ? `<div class="sec-t mt">${esc(t.history)}</div><div class="tablewrap"><table><thead><tr><th>${esc(t.file)}</th><th>${esc(t.branch)}</th><th>${esc(t.added)}</th><th>${esc(t.dups)}</th><th>${esc(t.bad)}</th><th></th></tr></thead><tbody>${hist.map((h) => `<tr><td><b>${esc(h.file_name || '—')}</b><div class="muted">${esc(h.by_name || '')} · ${esc(fmtDT(h.created_at))}</div></td><td>${esc(L().clinicShort[h.branch])}</td><td class="num-cell">${h.inserted}</td><td class="num-cell">${h.duplicates}</td><td class="num-cell">${h.invalid}</td><td>${h.undone_at ? `<span class="muted">${esc(t.undone(h.undone_count || 0))}</span>` : (isAdmin() || h.created_by === S.me.user_id) && h.inserted ? `<button class="btn btn--ghost btn--sm" data-undo="${h.id}">${esc(t.undo)}</button>` : ''}</td></tr>`).join('')}</tbody></table></div>` : ''}`;
+      $('#impf').innerHTML = `<span class="spacer"></span><button class="btn btn--ghost" type="button" data-close>${esc(L().common.close)}</button>`;
+      $('#ibr').onchange = (e) => { st.branch = e.target.value; };
+      $('#idef').onchange = (e) => { st.def = e.target.value; };
+      $('#itpl').onclick = () => download('elite-crm-import-template.csv', [t.tplHeaders, t.tplExample]);
+      $$('[data-undo]').forEach((b) => { b.onclick = () => undo(b.dataset.undo); });
+      $('#ifile').onchange = async (e) => {
+        const f = e.target.files[0]; if (!f) return;
+        $('#ierr').textContent = '';
+        try {
+          const { rows } = await window.CRM_SHEET.readFile(f);
+          const hi = rows.findIndex((r) => r.filter((c) => c).length >= 2);
+          st.headers = rows[hi].map((h) => String(h || '').trim());
+          st.data = rows.slice(hi + 1).filter((r) => r.some((c) => String(c).trim()));
+          if (!st.data.length) throw new Error('EMPTY');
+          if (st.data.length > IMP_MAX) throw new Error('TOO_MANY_ROWS');
+          st.file = f.name.slice(0, 200); st.map = autoMap(st.headers, st.data);
+          step2();
+        } catch (err) { $('#ierr').textContent = t.errors[err.message] || t.errors.READ; e.target.value = ''; }
+      };
+    };
+
+    const step2 = () => {
+      st.rows = buildRows(st);
+      const ok = st.rows.filter((r) => !r.issue), bad = st.rows.filter((r) => r.issue);
+      const byStage = {}; ok.forEach((r) => { byStage[r.row.status] = (byStage[r.row.status] || 0) + 1; });
+      const opt = (f) => `<option value="-1">${esc(t.notInFile)}</option>${st.headers.map((h, j) => `<option value="${j}"${st.map[f] === j ? ' selected' : ''}>${esc(h || `#${j + 1}`)}${st.data[0]?.[j] ? ` — ${esc(String(st.data[0][j]).slice(0, 24))}` : ''}</option>`).join('')}`;
+      $('#impb').innerHTML = `
+        <p><b>${esc(st.file)}</b> · ${esc(t.rowsFound(st.data.length))} · ${esc(L().clinics[st.branch])}</p>
+        <div class="sec-t">${esc(t.mapping)}</div><p class="muted">${esc(t.mappingHint)}</p>
+        <div class="imp-map">${IMP_FIELDS.map((f) => `<div class="field"><label for="m_${f}">${esc(t.fields[f])}${f === 'name' || f === 'phone' ? ' *' : ''}</label><select class="select" id="m_${f}" data-f="${f}">${opt(f)}</select></div>`).join('')}</div>
+        <div class="imp-sum"><span class="chip good">✓ ${esc(t.ready(ok.length))}</span>${bad.length ? `<span class="chip bad">✕ ${esc(t.skipped(bad.length))}</span>` : ''}${Object.entries(byStage).map(([s, n]) => `<span class="chip">${esc(L().stages[s])}: ${n}</span>`).join('')}</div>
+        <div class="sec-t mt">${esc(t.preview)}</div>
+        <div class="tablewrap"><table class="imp-t"><thead><tr><th>#</th><th>${esc(t.fields.name)}</th><th>${esc(t.fields.phone)}</th><th>${esc(t.fields.service)}</th><th>${esc(t.fields.status)}</th><th>${esc(t.fields.created)}</th><th>${esc(t.fields.notes)}</th><th></th></tr></thead><tbody>${[...bad.slice(0, 15), ...ok.slice(0, 25)].sort((a, b) => a.n - b.n).map((r) => `<tr class="${r.issue ? 'imp-bad' : ''}"><td class="muted tnum">${r.n}</td><td>${esc(r.row.name || '—')}</td><td><span class="ltr tnum">${esc(r.row.phone || r.raw[st.map.phone] || '—')}</span></td><td>${esc(r.row.service || '—')}</td><td>${pill(r.row.status)}</td><td class="tnum">${esc(r.row.created || '—')}</td><td class="imp-note">${esc((r.row.notes || '').slice(0, 60))}</td><td>${r.issue ? `<span class="bad">${esc(issueTxt(r.issue))}</span>` : '✓'}</td></tr>`).join('')}</tbody></table></div>
+        ${st.data.length > 40 ? `<p class="muted">${esc(t.previewNote)}</p>` : ''}
+        <p class="form-err" id="ierr" role="alert"></p><p class="muted" id="istat"></p>`;
+      $('#impf').innerHTML = `<button class="btn btn--ghost" type="button" id="iback">${esc(t.back)}</button>${bad.length ? `<button class="btn btn--ghost" type="button" id="ibad">⤓ ${esc(t.downloadBad)}</button>` : ''}<span class="spacer"></span><button class="btn btn--ghost" type="button" data-close>${esc(L().common.cancel)}</button><button class="btn btn--primary" type="button" id="igo"${ok.length ? '' : ' disabled'}>${esc(t.importN(ok.length))}</button>`;
+      $$('[data-f]').forEach((s) => { s.onchange = () => { st.map[s.dataset.f] = Number(s.value); step2(); }; });
+      $('#iback').onclick = step1;
+      if ($('#ibad')) $('#ibad').onclick = () => download('elite-crm-import-problems.csv', [[t.colRow, t.colIssue, ...st.headers], ...bad.map((r) => [r.n, issueTxt(r.issue), ...st.headers.map((_, j) => r.raw[j] ?? '')])]);
+      $('#igo').onclick = () => run(ok);
+    };
+
+    const run = async (ok) => {
+      $('#igo').disabled = true; $('#iback').disabled = true; $('#ierr').textContent = '';
+      let batch = null, inserted = 0; const dups = [], bad = [];
+      try {
+        for (let i = 0; i < ok.length; i += IMP_CHUNK) {
+          $('#istat').textContent = t.progress(Math.min(i + IMP_CHUNK, ok.length), ok.length);
+          const part = ok.slice(i, i + IMP_CHUNK);
+          const { data, error } = await sb.rpc('crm_import_leads', { p_branch: st.branch, p_rows: part.map((r) => ({ ...r.row, n: r.n })), p_file: st.file, p_batch: batch, p_offset: i });
+          if (error) throw error;
+          batch = data.batch; inserted += data.inserted;
+          // Server row numbers are positions in what was sent → map back to spreadsheet rows.
+          data.duplicates.forEach((d) => dups.push(ok[d.row - 1]));
+          data.invalid.forEach((d) => bad.push({ ...ok[d.row - 1], issue: d.reason }));
+        }
+      } catch (err) {
+        $('#ierr').textContent = (t.errors[String(err.message || '').match(/[A-Z_]{5,}/)?.[0]] || await errText(err)) + (inserted ? ' ' + t.partial(inserted) : '');
+      }
+      $('#istat').textContent = '';
+      st.res = { batch, inserted, dups, bad };
+      if (inserted) await refresh({ quiet: true });
+      step3();
+    };
+
+    const step3 = () => {
+      const r = st.res; const before = st.rows.filter((x) => x.issue);
+      const problems = [...before, ...r.bad.map((x) => x), ...r.dups.map((x) => ({ ...x, issue: 'DUP_DB' }))].sort((a, b) => a.n - b.n);
+      $('#impb').innerHTML = `
+        <div class="imp-done"><div class="big tnum">${r.inserted}</div><div>${esc(t.doneAdded(L().clinics[st.branch]))}</div></div>
+        <div class="imp-sum">${r.dups.length ? `<span class="chip">${esc(t.doneDup(r.dups.length))}</span>` : ''}${before.length + r.bad.length ? `<span class="chip bad">${esc(t.skipped(before.length + r.bad.length))}</span>` : ''}</div>
+        <p class="muted">${esc(t.doneHint)}</p><p class="form-err" id="ierr" role="alert"></p>`;
+      $('#impf').innerHTML = `${problems.length ? `<button class="btn btn--ghost" type="button" id="ibad">⤓ ${esc(t.downloadBad)}</button>` : ''}${r.batch && r.inserted ? `<button class="btn btn--ghost" type="button" id="iundo">${esc(t.undo)}</button>` : ''}<span class="spacer"></span><button class="btn btn--primary" type="button" data-close>${esc(L().common.close)}</button>`;
+      if ($('#ibad')) $('#ibad').onclick = () => download('elite-crm-import-problems.csv', [[t.colRow, t.colIssue, ...st.headers], ...problems.map((x) => [x.n, issueTxt(x.issue), ...st.headers.map((_, j) => x.raw[j] ?? '')])]);
+      if ($('#iundo')) $('#iundo').onclick = () => undo(r.batch);
+    };
+
+    const undo = async (id) => {
+      if (!confirm(t.undoConfirm)) return;
+      const { data, error } = await sb.rpc('crm_import_undo', { p_batch: id });
+      if (error) { toast(t.errors[String(error.message).match(/[A-Z_]{5,}/)?.[0]] || await errText(error), true); return; }
+      toast(t.undoneToast(data.deleted, data.kept)); closeModal(); await refresh({ quiet: true });
+    };
+
+    function download(name, rows) {
+      const cell = (v) => { let s = String(v ?? ''); if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; return '"' + s.replace(/"/g, '""') + '"'; };
+      const blob = new Blob(['﻿' + rows.map((r) => r.map(cell).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' });
+      const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    }
+    step1();
   }
 
   // ---------------------------------------------------------------- modal
