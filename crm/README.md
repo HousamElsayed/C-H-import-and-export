@@ -6,8 +6,10 @@ Published by GitHub Pages at `/C-H-import-and-export/crm/` (not indexed: `noinde
 ## How it is protected
 - Staff sign in with Supabase Auth (email + password). Accounts are created by an admin in **Team**;
   the temporary password must be changed at first sign-in.
-- Every table has row-level security: admins see both clinics; a coordinator sees only their clinic
-  (plus "clinic not chosen" requests, the shared queue).
+- Every table has row-level security. Branches: `rehab` (فرع الرحاب), `sheraton` (فرع مساكن شيراتون),
+  `turkey` (عيادة تركيا). Admins see every branch; coordinators and doctors see only their own branch.
+- Website routing: Rehab → Rehab logins, Sheraton → Sheraton logins; Türkiye and "not sure" → admin queue
+  (Türkiye requests reach Türkiye logins once one exists). Admin can move a request to another branch.
 - Stage changes, bookings and assignments go only through database functions:
   `crm_log_contact` (comment required; follow-up required for open leads; date/time required to reserve;
   reason required to mark lost; opening hours and clinic capacity enforced), `crm_appointment_update`,
@@ -16,10 +18,12 @@ Published by GitHub Pages at `/C-H-import-and-export/crm/` (not indexed: `noinde
   alerts to Telegram; called by `pg_cron` with a Vault-held secret).
 
 ## Roles
-- **Admin** — everything, both clinics; manages team, settings, campaigns; can delete photos.
-- **Sales coordinator** — their clinic's clients: calls, outcomes, bookings, notes, photo uploads.
-- **Doctor** — their clinic's patient files and photos (read), medical notes, photo uploads. Cannot change
+- **Admin** — everything, all branches; manages team, settings, campaigns; can delete photos.
+- **Sales coordinator** — their branch's clients: calls, outcomes, bookings, notes, photo uploads.
+- **Doctor** — their branch's patient files and photos (read), medical notes, photo uploads. Cannot change
   stages, book, assign or edit sales fields (enforced in the database). Lands on the Photos tab.
+
+Every coordinator/doctor account must have a branch (chosen with the role in **Team**).
 
 ## Photos
 - Website assessment photos stay in `leads.photo_paths`; CRM uploads go to the same private bucket under
@@ -37,8 +41,8 @@ Published by GitHub Pages at `/C-H-import-and-export/crm/` (not indexed: `noinde
 - `TELEGRAM_BOT_TOKEN` — from @BotFather (also used by the website's `leads` function).
 - `TELEGRAM_ADMIN_CHAT_ID` — admin chat/group id(s), comma-separated (daily schedule).
 - `ROUTING_JSON` — per-clinic chats for new-lead and SLA alerts, e.g.
-  `{"turkey":{"telegramChatId":"-100…"},"egypt":{"telegramChatId":"-100…"}}`
+  `{"rehab":{"telegramChatId":"-100…"},"sheraton":{"telegramChatId":"-100…"},"turkey":{…},"unsure":{…}}`
 - Optional: `CRM_TG_LANG` (`ar` default | `en`), `SLA_MINUTES` (default 60).
 
 ## Defaults to confirm with the clinics (editable in Settings)
-Türkiye Mon–Sat, Egypt Sat–Thu, 09:00–18:00, 60-minute slots, 2 patients at the same time.
+Rehab and Sheraton Sat–Thu, Türkiye Mon–Sat, 09:00–18:00, 60-minute slots, 2 patients at the same time.

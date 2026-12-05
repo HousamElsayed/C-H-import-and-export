@@ -20,6 +20,21 @@
   "district": "Al Rehab City, New Cairo",
   "locations": [
     {
+      "code": "rehab",
+      "label": {
+        "en": "Al Rehab branch",
+        "ar": "فرع الرحاب",
+        "tr": "Rehab şubesi",
+        "de": "Filiale Al Rehab",
+        "es": "Sucursal Al Rehab"
+      },
+      "area": {
+        "en": "New Cairo",
+        "ar": "القاهرة الجديدة",
+        "tr": "Yeni Kahire",
+        "de": "New Cairo",
+        "es": "Nuevo Cairo"
+      },
       "name": "فرع الرحاب",
       "address": "ميديكال بارك إليت، محور السادات (بجوار البوابة ٦)، مدينة الرحاب، القاهرة الجديدة",
       "lat": null,
@@ -34,6 +49,21 @@
       ]
     },
     {
+      "code": "sheraton",
+      "label": {
+        "en": "Masaken Sheraton branch",
+        "ar": "فرع مساكن شيراتون",
+        "tr": "Masaken Sheraton şubesi",
+        "de": "Filiale Masaken Sheraton",
+        "es": "Sucursal Masaken Sheraton"
+      },
+      "area": {
+        "en": "Heliopolis, Cairo",
+        "ar": "مصر الجديدة، القاهرة",
+        "tr": "Heliopolis, Kahire",
+        "de": "Heliopolis, Kairo",
+        "es": "Heliópolis, El Cairo"
+      },
       "name": "فرع مساكن شيراتون",
       "address": "٧ شارع عباد الرحمن، المتفرع من شارع مصطفى رفعت، مساكن شيراتون، النزهة، مصر الجديدة",
       "lat": 30.102333,

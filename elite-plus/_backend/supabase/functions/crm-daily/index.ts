@@ -19,13 +19,13 @@ const T = {
     day: 'جدول اليوم', none: 'لا توجد مواعيد محجوزة اليوم.', count: (n: number) => `${n} ${n === 1 ? 'موعد' : 'مواعيد'}`,
     st: { scheduled: 'محجوز', confirmed: 'مؤكد ✅' } as Record<string, string>,
     sla: (m: number) => `⏰ طلبات بلا رد منذ أكثر من ${m} دقيقة:`, assigned: 'المسؤول', unassigned: 'غير مُسنَد',
-    clinic: { turkey: '🇹🇷 إسطنبول، تركيا', egypt: '🇪🇬 القاهرة، مصر', unsure: 'غير محدد' } as Record<string, string>,
+    clinic: { rehab: '🇪🇬 فرع الرحاب', sheraton: '🇪🇬 فرع مساكن شيراتون', turkey: '🇹🇷 عيادة تركيا', egypt: '🇪🇬 مصر — لم يُحدد الفرع', unsure: 'لم تُحدد العيادة' } as Record<string, string>,
   },
   en: {
     day: "Today's schedule", none: 'No reservations today.', count: (n: number) => `${n} appointment${n === 1 ? '' : 's'}`,
     st: { scheduled: 'reserved', confirmed: 'confirmed ✅' } as Record<string, string>,
     sla: (m: number) => `⏰ Requests with no response for over ${m} min:`, assigned: 'Owner', unassigned: 'unassigned',
-    clinic: { turkey: '🇹🇷 Istanbul, Türkiye', egypt: '🇪🇬 Cairo, Egypt', unsure: 'Not chosen' } as Record<string, string>,
+    clinic: { rehab: '🇪🇬 Al Rehab branch', sheraton: '🇪🇬 Masaken Sheraton branch', turkey: '🇹🇷 Türkiye clinic', egypt: '🇪🇬 Egypt — branch not chosen', unsure: 'Clinic not chosen' } as Record<string, string>,
   },
 }[LANG];
 const SERVICE: Record<string, [string, string]> = {
@@ -70,7 +70,7 @@ function branchChat(branch: string) {
 }
 
 async function daily(onlyBranch?: string, day?: string) {
-  const { data: clinics } = await db.from('clinics').select('branch, timezone').order('branch', { ascending: false });
+  const { data: clinics } = await db.from('clinics').select('branch, timezone').order('sort_order');
   const now = new Date();
   const from = new Date(now.getTime() - 40 * 3600e3).toISOString();
   const to = new Date(now.getTime() + 40 * 3600e3 + (day ? 400 * 86400e3 : 0)).toISOString();
@@ -147,7 +147,7 @@ Deno.serve(async (req) => {
       if (!fromCron) return json(h, 403, { error: 'CRON_ONLY' });
       return json(h, 200, await sla());
     }
-    const branch = ['turkey', 'egypt'].includes(String(body.branch)) ? String(body.branch) : undefined;
+    const branch = ['rehab', 'sheraton', 'turkey'].includes(String(body.branch)) ? String(body.branch) : undefined;
     const day = /^\d{4}-\d{2}-\d{2}$/.test(String(body.day ?? '')) ? String(body.day) : undefined;
     const messages = await daily(branch, day);
     const text = messages.map((m) => m.text).join('\n\n');

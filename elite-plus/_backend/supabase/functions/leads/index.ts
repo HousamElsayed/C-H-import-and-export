@@ -1,7 +1,6 @@
 // Supabase Edge Function: POST /functions/v1/leads            (partial or complete lead)
 //                         POST /functions/v1/leads/upload-url (signed upload URLs for photos)
-// Deploy: supabase functions deploy leads --no-verify-jwt   (public endpoint; protected by origin check,
-// Turnstile, honeypot and per-IP rate limits instead of a JWT).
+// Public endpoint; protected by origin check, Turnstile, honeypot and per-IP rate limits instead of a JWT.
 import { createClient } from 'jsr:@supabase/supabase-js@2';
 import { createHandler, notificationText } from './core.js';
 
@@ -82,8 +81,6 @@ const handler = createHandler({
   async notify(lead: Record<string, unknown>, photoCount: number) {
     const text = notificationText(lead, photoCount);
     const jobs: Promise<unknown>[] = [];
-    // Per-clinic routing: ROUTING_JSON = {"turkey":{"emails":[..],"telegramChatId":".."},"egypt":{..},"unsure":{..}}.
-    // Falls back to NOTIFY_EMAILS / TELEGRAM_CHAT_ID when a clinic has no entry.
     let routing: Record<string, { emails?: string[]; telegramChatId?: string }> = {};
     try { routing = JSON.parse(env('ROUTING_JSON') || '{}'); } catch { log('error', 'ROUTING_JSON is not valid JSON'); }
     const route = routing[lead.branch as string] ?? routing.unsure ?? {};

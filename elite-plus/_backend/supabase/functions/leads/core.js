@@ -3,7 +3,7 @@
 
 export const LANGS = ['en', 'ar', 'tr', 'de', 'es'];
 export const CATEGORIES = ['transplant', 'treatment', 'unsure'];
-export const BRANCHES = ['turkey', 'egypt', 'unsure'];
+export const BRANCHES = ['rehab', 'sheraton', 'turkey', 'egypt', 'unsure'];
 export const AGES = ['18–24', '25–34', '35–44', '45–54', '55–64', '65+'];
 export const GENDERS = ['female', 'male', 'undisclosed'];
 export const PHOTO_TYPES = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/heic': 'heic', 'image/heif': 'heic' };
@@ -190,7 +190,7 @@ export function createHandler(deps) {
 /** Minimal notification text: no health answers or photos are sent over email/Telegram. */
 export function notificationText(lead, photoCount) {
   return [
-    `New ${lead.is_partial ? 'PARTIAL ' : ''}lead – Elite+ ${({ turkey: 'Türkiye', egypt: 'Egypt' })[lead.branch] ?? '(clinic not chosen)'}`,
+    `New ${lead.is_partial ? 'PARTIAL ' : ''}lead – Elite+ ${({ rehab: 'Egypt – Al Rehab branch', sheraton: 'Egypt – Masaken Sheraton branch', turkey: 'Türkiye', egypt: 'Egypt' })[lead.branch] ?? '(clinic not chosen)'}`,
     `Name: ${lead.name}`,
     `WhatsApp: ${lead.phone}`,
     `Country: ${lead.country} · Language: ${lead.lang}`,

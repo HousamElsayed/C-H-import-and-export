@@ -44,7 +44,7 @@ function cleanStaff(input: Record<string, unknown>) {
   }
   if ('branch' in input) {
     const b = input.branch === '' || input.branch == null ? null : String(input.branch);
-    if (b !== null && !['turkey', 'egypt'].includes(b)) throw new Error('BAD_BRANCH');
+    if (b !== null && !['rehab', 'sheraton', 'turkey'].includes(b)) throw new Error('BAD_BRANCH');
     out.branch = b;
   }
   if ('phone' in input) {
@@ -93,6 +93,8 @@ Deno.serve(async (req) => {
       const email = String(body.email ?? '').trim().toLowerCase();
       if (!EMAIL.test(email)) return json(h, 400, { error: 'BAD_EMAIL' });
       const fields = cleanStaff({ full_name: body.full_name, role: body.role ?? 'coordinator', branch: body.branch ?? null, phone: body.phone ?? null });
+      // Only admins work across branches; coordinators and doctors belong to exactly one branch.
+      if (fields.role !== 'admin' && !fields.branch) return json(h, 400, { error: 'BRANCH_REQUIRED' });
       const password = tempPassword();
       const { data: created, error } = await db.auth.admin.createUser({ email, password, email_confirm: true, user_metadata: { full_name: fields.full_name } });
       if (error || !created.user) return json(h, 409, { error: /already|exists|registered/i.test(error?.message ?? '') ? 'EMAIL_EXISTS' : 'CREATE_FAILED' });
@@ -103,7 +105,7 @@ Deno.serve(async (req) => {
 
     const userId = String(body.user_id ?? '');
     if (!/^[0-9a-f-]{36}$/i.test(userId)) return json(h, 400, { error: 'BAD_USER' });
-    const { data: target } = await db.from('staff').select('user_id, role, active').eq('user_id', userId).maybeSingle();
+    const { data: target } = await db.from('staff').select('user_id, role, branch, active').eq('user_id', userId).maybeSingle();
     if (!target) return json(h, 404, { error: 'NOT_FOUND' });
 
     if (action === 'update') {
@@ -111,6 +113,8 @@ Deno.serve(async (req) => {
       // Never let an admin lock themselves out (deactivate or demote their own account).
       if (userId === callerId && (fields.active === false || (fields.role && fields.role !== 'admin'))) return json(h, 400, { error: 'SELF_LOCKOUT' });
       if (!Object.keys(fields).length) return json(h, 400, { error: 'NOTHING_TO_UPDATE' });
+      const role = (fields.role ?? target.role) as string; const branch = ('branch' in fields ? fields.branch : target.branch) as string | null;
+      if (role !== 'admin' && !branch) return json(h, 400, { error: 'BRANCH_REQUIRED' });
       const { error } = await db.from('staff').update(fields).eq('user_id', userId);
       if (error) return json(h, 500, { error: 'UPDATE_FAILED' });
       if ('active' in fields) {

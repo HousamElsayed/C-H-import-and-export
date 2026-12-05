@@ -10,6 +10,8 @@
 
   const STAGES = ['partial', 'new', 'contacted', 'qualified', 'booked', 'lost', 'spam'];
   const BOARD = ['new', 'contacted', 'qualified', 'booked', 'lost'];
+  const BRANCHES = ['rehab', 'sheraton', 'turkey'];          // member branches (each holds its own data)
+  const LEAD_BRANCHES = [...BRANCHES, 'egypt', 'unsure'];   // egypt (no branch) / unsure → admin only
   const OPEN = ['new', 'contacted', 'qualified'];
   const OUTCOMES = ['no_answer', 'contacted', 'qualified', 'booked', 'lost'];
   const OUTCOME_COLOR = { no_answer: 'var(--s-partial)', contacted: 'var(--s-contacted)', qualified: 'var(--s-qualified)', booked: 'var(--s-booked)', lost: 'var(--s-lost)' };
@@ -212,7 +214,7 @@
       sb.rpc('crm_staff_directory'),
       sb.from('leads').select(LEAD_COLS).order('created_at', { ascending: false }).limit(3000),
       sb.from('appointments').select('*').gte('starts_at', since).lte('starts_at', until).order('starts_at'),
-      sb.from('clinics').select('*').order('branch', { ascending: false }),
+      sb.from('clinics').select('*').order('sort_order'),
       sb.from('clinic_hours').select('*'),
       sb.from('clinic_closures').select('*').gte('day', new Date(Date.now() - 2 * DAY).toISOString().slice(0, 10)).order('day'),
       sb.from('campaigns').select('*').order('created_at', { ascending: false }),
@@ -287,7 +289,7 @@
     const owners = S.staff.filter((s) => s.active);
     return `<div class="toolbar no-print">
       <input class="input search" id="fq" type="search" placeholder="${esc(t.common.search)}" value="${esc(S.f.q)}" aria-label="${esc(t.common.search)}">
-      ${multiClinic() ? `<select class="select" id="fclinic" aria-label="${esc(t.lead.clinic)}"><option value="all">${esc(t.common.allClinics)}</option>${['turkey', 'egypt', 'unsure'].map((b) => `<option value="${b}"${S.f.clinic === b ? ' selected' : ''}>${esc(t.clinicShort[b])}</option>`).join('')}</select>` : ''}
+      ${multiClinic() ? `<select class="select" id="fclinic" aria-label="${esc(t.lead.clinic)}"><option value="all">${esc(t.common.allClinics)}</option>${LEAD_BRANCHES.map((b) => `<option value="${b}"${S.f.clinic === b ? ' selected' : ''}>${esc(t.clinicShort[b])}</option>`).join('')}</select>` : ''}
       ${stage ? `<select class="select" id="fstage" aria-label="${esc(t.requestsView.colStage)}"><option value="all">${esc(t.common.all)}</option>${STAGES.map((s) => `<option value="${s}"${S.f.stage === s ? ' selected' : ''}>${esc(t.stages[s])}</option>`).join('')}</select>` : ''}
       ${owner ? `<select class="select" id="fowner" aria-label="${esc(t.lead.owner)}"><option value="all">${esc(t.lead.owner)}: ${esc(t.common.all)}</option><option value="none"${S.f.owner === 'none' ? ' selected' : ''}>${esc(t.common.unassigned)}</option>${owners.map((s) => `<option value="${s.user_id}"${S.f.owner === s.user_id ? ' selected' : ''}>${esc(s.full_name || s.email || '—')}${s.user_id === S.me.user_id ? ` (${esc(t.common.you)})` : ''}</option>`).join('')}</select>` : ''}
       ${incomplete ? `<label class="chk"><input type="checkbox" id="finc"${S.f.incomplete ? ' checked' : ''}> ${esc(t.common.showIncomplete)}</label>` : ''}
@@ -395,7 +397,7 @@
   // ---------------------------------------------------------------- calendar & availability
   VIEWS.calendar = () => {
     const t = L().calendar;
-    const branches = multiClinic() ? ['turkey', 'egypt'] : [S.me.branch];
+    const branches = multiClinic() ? S.clinics.map((c) => c.branch) : [S.me.branch];
     if (!branches.includes(S.cal.branch)) S.cal.branch = branches[0];
     const tz = clinicTz(S.cal.branch);
     const today = tzYMD(new Date(), tz);
@@ -436,7 +438,16 @@
     for (const s of S.cal.slots) { const d = tzYMD(new Date(s.slot_start), tz), hm = tzHM(new Date(s.slot_start), tz); map.set(d + '|' + hm, s); times.add(hm); }
     const sortedTimes = [...times].sort();
     const appts = S.appts.filter((a) => a.branch === S.cal.branch && a.status !== 'cancelled');
-    const apptAt = (d, hm) => appts.filter((a) => { const s = map.get(d + '|' + hm); return s && Date.parse(a.starts_at) >= Date.parse(s.slot_start) && Date.parse(a.starts_at) < Date.parse(s.slot_end); });
+    // Each appointment sits in the row of the last slot starting at or before it (an admin may book outside the
+    // opening hours: those land in the day's first or last row instead of disappearing from the grid).
+    const daySlots = new Map(); S.cal.slots.forEach((s) => { const d = tzYMD(new Date(s.slot_start), tz); daySlots.set(d, [...(daySlots.get(d) || []), s]); });
+    const placed = new Map();
+    for (const a of appts) {
+      const d = tzYMD(new Date(a.starts_at), tz); const list = daySlots.get(d); if (!list) continue;
+      let pick = list[0]; for (const s of list) if (Date.parse(s.slot_start) <= Date.parse(a.starts_at)) pick = s;
+      const k = d + '|' + tzHM(new Date(pick.slot_start), tz); placed.set(k, [...(placed.get(k) || []), a]);
+    }
+    const apptAt = (d, hm) => placed.get(d + '|' + hm) || [];
     const grid = sortedTimes.length ? `<div class="cal"><table><thead><tr><th class="time"></th>${days.map((d) => `<th class="${d === today ? 'today' : ''}"><button data-day="${d}">${esc(fmtDate(d + 'T12:00:00Z', 'UTC'))}</button></th>`).join('')}</tr></thead><tbody>${sortedTimes.map((hm) => `<tr><td class="time ltr tnum">${hm}</td>${days.map((d) => {
       const s = map.get(d + '|' + hm);
       if (!s) return `<td class="closed${d === S.cal.day ? ' sel-day' : ''}" aria-label="${esc(t.closed)}"></td>`;
@@ -495,7 +506,7 @@
       <form class="modal__b" id="campf" novalidate>
         <div class="field"><label for="cn">${esc(t.name)}</label><input class="input" id="cn" value="${esc(v.name)}" maxlength="120" required></div>
         <div class="row2"><div class="field"><label for="cch">${esc(t.channel)}</label><select class="select" id="cch">${Object.keys(L().channels).map((k) => `<option value="${k}"${v.channel === k ? ' selected' : ''}>${esc(L().channels[k])}</option>`).join('')}</select></div>
-          <div class="field"><label for="cbr">${esc(L().lead.clinic)}</label><select class="select" id="cbr"><option value="">${esc(L().common.allClinics)}</option>${['turkey', 'egypt'].map((b) => `<option value="${b}"${v.branch === b ? ' selected' : ''}>${esc(L().clinicShort[b])}</option>`).join('')}</select></div></div>
+          <div class="field"><label for="cbr">${esc(L().lead.clinic)}</label><select class="select" id="cbr"><option value="">${esc(L().common.allClinics)}</option>${BRANCHES.map((b) => `<option value="${b}"${v.branch === b ? ' selected' : ''}>${esc(L().clinicShort[b])}</option>`).join('')}</select></div></div>
         <div class="field"><label for="ccode">${esc(t.code)}</label><input class="input ltr" id="ccode" dir="ltr" value="${esc(v.utm_campaign || '')}" pattern="[A-Za-z0-9._-]{1,80}"><span class="hint">${esc(t.codeHint)}</span></div>
         <div class="row2"><div class="field"><label for="cs">${esc(t.start)}</label><input class="input" id="cs" type="date" value="${esc(v.starts_on || '')}"></div><div class="field"><label for="ce">${esc(t.end)}</label><input class="input" id="ce" type="date" value="${esc(v.ends_on || '')}"></div></div>
         <div class="row2"><div class="field"><label for="csp">${esc(t.spend)}</label><input class="input tnum" id="csp" type="number" min="0" step="1" value="${esc(v.spend)}"></div><div class="field"><label for="ccur">${esc(t.currency)}</label><select class="select" id="ccur">${['EGP', 'EUR', 'USD', 'TRY', 'GBP', 'SAR', 'AED'].map((k) => `<option${v.currency === k ? ' selected' : ''}>${k}</option>`).join('')}</select></div></div>
@@ -549,13 +560,18 @@
         <div class="field"><label for="sn">${esc(t.name)}</label><input class="input" id="sn" value="${esc(s?.full_name || '')}" maxlength="80"></div>
         ${s ? '' : `<div class="field"><label for="se">${esc(t.email)}</label><input class="input ltr" id="se" type="email" dir="ltr" autocomplete="off"></div>`}
         <div class="row2"><div class="field"><label for="sr">${esc(t.role)}</label><select class="select" id="sr"${self ? ' disabled' : ''}>${['coordinator', 'doctor', 'admin'].map((r) => `<option value="${r}"${(s?.role || 'coordinator') === r ? ' selected' : ''}>${esc(L().roles[r])}</option>`).join('')}</select></div>
-          <div class="field"><label for="sbr">${esc(t.branch)}</label><select class="select" id="sbr"><option value="">${esc(t.allBranches)}</option>${['turkey', 'egypt'].map((b) => `<option value="${b}"${s?.branch === b ? ' selected' : ''}>${esc(L().clinicShort[b])}</option>`).join('')}</select></div></div>
-        ${s ? '' : `<div class="field"><label for="sph">${esc(t.phone)}</label><input class="input ltr" id="sph" dir="ltr" placeholder="+90…"></div>`}
+          <div class="field"><label for="sbr">${esc(t.branch)}</label><select class="select" id="sbr"><option value="">${esc(t.allBranches)}</option>${BRANCHES.map((b) => `<option value="${b}"${s?.branch === b || (!s && b === BRANCHES[0]) ? ' selected' : ''}>${esc(L().clinics[b])}</option>`).join('')}</select></div></div>
+        <p class="hint" style="margin:-6px 0 12px">${esc(t.branchHint)}</p>
+        ${s ? '' : `<div class="field"><label for="sph">${esc(t.phone)}</label><input class="input ltr" id="sph" dir="ltr" placeholder="+20…"></div>`}
         <p class="form-err" id="serr" role="alert"></p>
       </form>
       <div class="modal__f">${s && !self ? `<button class="btn btn--danger btn--sm" type="button" id="sact">${esc(s.active ? t.deactivate : t.activate)}</button><button class="btn btn--ghost btn--sm spacer" type="button" id="sreset">${esc(t.reset)}</button>` : '<span class="spacer"></span>'}<button class="btn btn--ghost" type="button" data-close>${esc(L().common.cancel)}</button><button class="btn btn--primary" type="submit" form="stf">${esc(L().common.save)}</button></div>`);
+    // Only admins may have "all branches"; coordinators and doctors belong to exactly one branch.
+    const syncBranch = () => { const admin = $('#sr').value === 'admin'; const all = $('#sbr option[value=""]'); all.disabled = !admin; if (!admin && !$('#sbr').value) $('#sbr').value = BRANCHES[0]; };
+    $('#sr').addEventListener('change', syncBranch); syncBranch();
     $('#stf').onsubmit = async (e) => {
       e.preventDefault();
+      if ($('#sr').value !== 'admin' && !$('#sbr').value) { $('#serr').textContent = L().errors.BRANCH_REQUIRED; return; }
       try {
         if (s) {
           await adminCall({ action: 'update', user_id: s.user_id, full_name: $('#sn').value.trim(), ...(self ? {} : { role: $('#sr').value }), branch: $('#sbr').value || null });
@@ -649,7 +665,7 @@
     const appts = S.appts.filter((a) => a.lead_id === l.id).sort((a, b) => Date.parse(b.starts_at) - Date.parse(a.starts_at));
     const sla = slaInfo(l);
     const camp = S.campaigns.find((c) => c.id === l.campaign_id);
-    const canAssign = S.staff.filter((x) => x.active && (x.role === 'admin' || !x.branch || x.branch === l.branch || l.branch === 'unsure'));
+    const canAssign = S.staff.filter((x) => x.active && x.role !== 'doctor' && (x.role === 'admin' || x.branch === l.branch));
     const ans = Object.entries(l.answers || {}).map(([k, v]) => `<dt>${esc(L().answers[k] || k.replace(/^q_/, '').replace(/_/g, ' '))}</dt><dd>${esc(L().answers[v] || (typeof v === 'string' ? v.replace(/^norwood-/, 'Norwood ').replace(/^ludwig-/, 'Ludwig ') : JSON.stringify(v)))}</dd>`).join('');
     const phoneDigits = (l.phone || '').replace(/[^\d]/g, '');
     const items = photoItems(l);
@@ -658,6 +674,8 @@
       <div class="dr__b">
         <div class="stages" aria-label="${esc(L().requestsView.colStage)}">${['new', 'contacted', 'qualified', 'booked', 'lost'].map((st) => `<span class="stage" style="--c:${stageColor(st)}"${l.status === st ? ' aria-current="step"' : ''}>${esc(L().stages[st])}</span>`).join('')}${l.status === 'partial' ? `<span class="stage" style="--c:var(--s-partial)" aria-current="step">${esc(L().stages.partial)}</span>` : ''}</div>
         ${isDoctor() ? `<p class="notice">🩺 ${esc(t.doctorView)}</p>` : ''}
+        ${isAdmin() && (!BRANCHES.includes(l.branch) || !S.staff.some((x) => x.active && x.role === 'coordinator' && x.branch === l.branch)) ? `<p class="notice">🏷 ${esc(t.adminQueue)}</p>` : ''}
+        ${isAdmin() ? `<div class="field" style="margin:0"><label for="mvbr">${esc(t.moveBranch)}</label><select class="select" id="mvbr">${BRANCHES.includes(l.branch) ? '' : `<option value="" selected>${esc(L().clinics[l.branch])}</option>`}${BRANCHES.map((b) => `<option value="${b}"${l.branch === b ? ' selected' : ''}>${esc(L().clinics[b])}</option>`).join('')}</select></div>` : ''}
         ${sla ? `<div><span class="sla sla--${sla.cls}">⏱ ${esc(t.sla)}: ${esc(sla.txt)}</span></div>` : ''}
         <div class="panel"><div class="dl">
           <div><div class="k">${esc(t.phone)}</div><div class="v ltr tnum">${esc(l.phone)}</div></div>
@@ -694,6 +712,13 @@
       const { error } = await sb.rpc('crm_assign', { p_lead: l.id, p_user: e.target.value });
       if (error) { toast(await errText(error), true); return renderDrawer(); }
       toast(L().common.saved); await refresh();
+    };
+    const mv = $('#mvbr');
+    if (mv) mv.onchange = async (e) => {
+      if (!e.target.value) return;
+      const { error } = await sb.rpc('crm_set_branch', { p_lead: l.id, p_branch: e.target.value });
+      if (error) { toast(await errText(error), true); return renderDrawer(); }
+      toast(t.moved); await refresh();
     };
     $('#camp').onchange = async (e) => {
       const { error } = await sb.from('leads').update({ campaign_id: e.target.value || null }).eq('id', l.id);
@@ -745,14 +770,15 @@
     if ($('.modal-wrap')) return;
     const t = L().outcome;
     const tomorrow = new Date(startOfLocalDay(1).getTime() + 10 * HOUR);
-    const st = { outcome: null, branch: l.branch === 'unsure' ? (S.me.branch || 'turkey') : l.branch, date: null, minutes: SERVICE_MINUTES[l.service] || 60, slot: null, slots: [] };
+    const needBranch = !BRANCHES.includes(l.branch);
+    const st = { outcome: null, branch: needBranch ? (S.me.branch || BRANCHES[0]) : l.branch, date: null, minutes: SERVICE_MINUTES[l.service] || 60, slot: null, slots: [] };
     const tz0 = clinicTz(st.branch);
     st.date = addDays(tzYMD(new Date(), tz0), 1);
     openModal(`<div class="modal__h"><div><h2>${esc(t.title)} — ${esc(l.name)}</h2><p>${esc(t.sub)}</p></div></div>
       <form class="modal__b" id="ocf" novalidate>
         <div class="field"><span class="k">${esc(t.result)}</span><div class="seg" role="group">${OUTCOMES.map((o) => `<button type="button" data-outcome="${o}" aria-pressed="false" style="--c:${OUTCOME_COLOR[o]}"><span class="dot" style="--c:${OUTCOME_COLOR[o]}"></span>${esc(L().outcomes[o])}</button>`).join('')}</div><p class="seg-hint" id="ochint"></p></div>
         <div id="obooked" hidden>
-          ${l.branch === 'unsure' ? `<div class="field"><label for="obr">${esc(t.clinic)}</label><select class="select" id="obr">${['turkey', 'egypt'].map((b) => `<option value="${b}"${st.branch === b ? ' selected' : ''}>${esc(L().clinics[b])}</option>`).join('')}</select></div>` : ''}
+          ${needBranch ? `<div class="field"><label for="obr">${esc(t.clinic)}</label><select class="select" id="obr">${BRANCHES.map((b) => `<option value="${b}"${st.branch === b ? ' selected' : ''}>${esc(L().clinics[b])}</option>`).join('')}</select></div>` : ''}
           <div class="row2"><div class="field"><label for="odate">${esc(t.date)}</label><input class="input" type="date" id="odate" value="${st.date}" min="${tzYMD(new Date(), tz0)}"></div>
             <div class="field"><label for="omin">${esc(t.duration)}</label><select class="select" id="omin">${DURATIONS.map((m) => `<option value="${m}"${st.minutes === m ? ' selected' : ''}>${esc(t.mins[m])}</option>`).join('')}</select></div></div>
           <div class="field"><span class="k">${esc(t.slots)} <span class="muted" id="otz"></span></span><div class="slots" id="oslots"></div></div>
@@ -831,7 +857,7 @@
         const custom = $('#ocustom')?.value;
         params.p_appt_start = custom ? zoned(st.date, custom, clinicTz(st.branch)).toISOString() : st.slot;
         params.p_appt_minutes = st.minutes;
-        if (l.branch === 'unsure') params.p_branch = st.branch;
+        if (needBranch) params.p_branch = st.branch;
         const v = $('#oval').value; if (v !== '') params.p_value = Number(v);
       }
       if (st.outcome === 'lost') params.p_lost_reason = $('#oreason').value;
