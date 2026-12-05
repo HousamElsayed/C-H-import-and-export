@@ -86,6 +86,15 @@
     if (left > 0) return { cls: 'due', txt: L().lead.dueIn(dur(left)), over: false };
     return { cls: 'over', txt: L().lead.overdueBy(dur(-left)), over: true };
   }
+  // Conversion = reservations ÷ all requests received 30–90 days ago (old enough for the outcome to be known).
+  // closeRate = reservations ÷ requests already closed (reserved or lost) in the same window.
+  function conversion(leads) {
+    const m = leads.filter((l) => { const age = Date.now() - Date.parse(l.created_at); return age >= 30 * DAY && age < 90 * DAY && l.status !== 'partial' && l.status !== 'spam'; });
+    const booked = m.filter((l) => l.status === 'booked').length;
+    const closed = m.filter((l) => l.status === 'booked' || l.status === 'lost').length;
+    return { n: m.length, booked, pct: m.length ? Math.round((booked / m.length) * 100) : null, close: closed ? Math.round((booked / closed) * 100) : null };
+  }
+  const pctTxt = (x) => (x == null ? '—' : x + '%');
   const followDue = (l) => OPEN.includes(l.status) && l.next_follow_up && Date.parse(l.next_follow_up) <= startOfLocalDay(1).getTime();
   const slaChip = (l) => { const s = slaInfo(l); if (s) return `<span class="sla sla--${s.cls}">⏱ ${esc(s.txt)}</span>`; if (followDue(l)) { const over = Date.parse(l.next_follow_up) < Date.now(); return `<span class="sla sla--${over ? 'over' : 'due'}">↻ ${esc(fmtDT(l.next_follow_up))}</span>`; } return ''; };
 
@@ -309,9 +318,7 @@
       const todays = S.appts.filter((a) => ['scheduled', 'confirmed', 'completed'].includes(a.status) && (S.f.clinic === 'all' || a.branch === S.f.clinic) && tzYMD(new Date(a.starts_at), clinicTz(a.branch)) === tzYMD(new Date(), clinicTz(a.branch))).sort((a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at));
       const bookedMonth = all.filter((l) => l.booked_at && Date.parse(l.booked_at) >= month0);
       const revenue = bookedMonth.reduce((s, l) => s + Number(l.revenue ?? l.estimated_value ?? 0), 0);
-      const recent = all.filter((l) => Date.now() - Date.parse(l.created_at) < 30 * DAY);
-      const closed = recent.filter((l) => ['booked', 'lost'].includes(l.status));
-      const conv = closed.length ? Math.round((recent.filter((l) => l.status === 'booked').length / closed.length) * 100) : 0;
+      const cv = conversion(all);
       const kpi = (lab, num, sub = '', alert = false) => `<div class="kpi${alert ? ' kpi--alert' : ''}"><div class="lab">${esc(lab)}</div><div class="num tnum">${esc(num)}</div><div class="sub">${esc(sub)}</div></div>`;
       const leadLi = (l, extra) => `<button class="li" data-lead="${l.id}"><span class="avatar">${esc(initials(l.name))}</span><span class="grow"><span class="t">${esc(l.name)} ${flag(l.country)}</span><span class="s">${esc(svcName(l.service))} · ${esc(L().clinicShort[l.branch])} · ${esc(staffName(l.assigned_to))}</span></span>${extra}</button>`;
       const months90 = all.filter((l) => Date.now() - Date.parse(l.created_at) < 90 * DAY && l.status !== 'spam');
@@ -326,9 +333,9 @@
           const own = S.leads.filter((l) => l.assigned_to === s.user_id);
           const resp = own.filter((l) => l.first_response_at && Date.now() - Date.parse(l.created_at) < 30 * DAY).map((l) => Date.parse(l.first_response_at) - Date.parse(l.created_at));
           const avg = resp.length ? resp.reduce((a, b) => a + b, 0) / resp.length : null;
-          return `<tr><td><b>${esc(s.full_name || s.email || '—')}</b><div class="muted">${esc(L().roles[s.role])} · ${esc(s.branch ? L().clinicShort[s.branch] : L().common.allClinics)}</div></td><td class="num-cell">${own.filter((l) => OPEN.includes(l.status)).length}</td><td class="num-cell">${own.filter((l) => l.last_contact_at && Date.parse(l.last_contact_at) >= today0).length}</td><td class="num-cell">${own.filter((l) => l.booked_at && Date.parse(l.booked_at) >= month0).length}</td><td class="num-cell ${avg != null && avg > SLA * MIN ? 'bad' : avg != null ? 'good' : ''}">${avg == null ? '—' : esc(dur(avg))}</td></tr>`;
+          return `<tr><td><b>${esc(s.full_name || s.email || '—')}</b><div class="muted">${esc(L().roles[s.role])} · ${esc(s.branch ? L().clinicShort[s.branch] : L().common.allClinics)}</div></td><td class="num-cell">${own.filter((l) => OPEN.includes(l.status)).length}</td><td class="num-cell">${own.filter((l) => l.last_contact_at && Date.parse(l.last_contact_at) >= today0).length}</td><td class="num-cell">${own.filter((l) => l.booked_at && Date.parse(l.booked_at) >= month0).length}</td><td class="num-cell ${avg != null && avg > SLA * MIN ? 'bad' : avg != null ? 'good' : ''}">${avg == null ? '—' : esc(dur(avg))}</td><td class="num-cell"><b>${pctTxt(conversion(own).pct)}</b></td></tr>`;
         }).join('');
-        team = `<div class="panel mt"><h3>${esc(t.team)}</h3><div class="tablewrap" style="box-shadow:none"><table style="min-width:560px"><thead><tr><th>${esc(t.colStaff)}</th><th class="num-cell">${esc(t.colOpen)}</th><th class="num-cell">${esc(t.colContacted)}</th><th class="num-cell">${esc(t.colBooked)}</th><th class="num-cell">${esc(t.colResp)}</th></tr></thead><tbody>${rows || `<tr><td colspan="5" class="muted">${esc(L().common.none)}</td></tr>`}</tbody></table></div></div>`;
+        team = `<div class="panel mt"><h3>${esc(t.team)}</h3><div class="tablewrap" style="box-shadow:none"><table style="min-width:560px"><thead><tr><th>${esc(t.colStaff)}</th><th class="num-cell">${esc(t.colOpen)}</th><th class="num-cell">${esc(t.colContacted)}</th><th class="num-cell">${esc(t.colBooked)}</th><th class="num-cell">${esc(t.colResp)}</th><th class="num-cell">${esc(t.colConv)}</th></tr></thead><tbody>${rows || `<tr><td colspan="6" class="muted">${esc(L().common.none)}</td></tr>`}</tbody></table></div></div>`;
       }
       return `<div class="kpis">
           ${kpi(t.newToday, all.filter((l) => Date.parse(l.created_at) >= today0).length)}
@@ -337,7 +344,7 @@
           ${kpi(t.apptsToday, todays.length)}
           ${kpi(t.bookedMonth, bookedMonth.length)}
           ${kpi(t.revenueMonth, money(revenue))}
-          ${kpi(t.conversion, conv + '%', t.conversionSub)}
+          ${kpi(t.conversion, pctTxt(cv.pct), `${t.conversionSub(cv.booked, cv.n)} · ${t.closeRate(pctTxt(cv.close))}`)}
         </div>
         <div class="grid grid--3">
           <div class="panel"><h3>⏱ ${esc(t.respondNow)}<span class="ct">${waiting.length}</span></h3><div class="list">${waiting.slice(0, 8).map((l) => leadLi(l, slaChip(l))).join('') || `<p class="empty">${esc(t.emptyRespond)}</p>`}</div></div>
