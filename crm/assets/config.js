@@ -4,6 +4,6 @@ window.CRM_CONFIG = {
   supabaseKey: 'sb_publishable_nMFvtOnRa5kxStg9JyelLA_B-5tWz0R',
   siteUrl: 'https://housamelsayed.github.io/C-H-import-and-export/elite-plus',
   slaMinutes: 60,
-  currency: 'EUR',
+  currency: 'EGP',
   refreshSeconds: 60,
 };
