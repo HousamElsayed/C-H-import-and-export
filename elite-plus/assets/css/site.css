@@ -678,6 +678,8 @@ a:hover > .more .i, .more:hover .i { transform: translateX(4px); }
 .tgrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; }
 @media (max-width: 899px) { .tgrid { grid-template-columns: 1fr; } }
 .tcard { position: relative; overflow: hidden; background: #fff; border-radius: 24px; padding: clamp(24px, 3vw, 36px); box-shadow: var(--shadow); }
+.tcard__img { margin: calc(-1 * clamp(24px, 3vw, 36px)) calc(-1 * clamp(24px, 3vw, 36px)) 22px; aspect-ratio: 16 / 10; overflow: hidden; }
+.tcard__img img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .tcard::before { content: ""; position: absolute; top: 0; inset-inline-end: 0; width: 120px; height: 120px; background: var(--orange); opacity: .12; clip-path: polygon(100% 0, 0 0, 100% 100%); }
 [dir="rtl"] .tcard::before { clip-path: polygon(0 0, 100% 0, 0 100%); }
 .tcard__hd { font-size: inherit; font-weight: inherit; line-height: inherit; display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px 14px; margin-bottom: 14px; padding-bottom: 14px; border-bottom: 2px solid var(--orange); }

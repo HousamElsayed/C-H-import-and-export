@@ -3,7 +3,7 @@
   "category": "treatment",
   "order": 8,
   "priceFrom": null,
-  "image": null,
+  "image": "services/stem-cell-hair-therapy.jpg",
   "content": {
     "en": {
       "name": "Stem Cell Hair Therapy",

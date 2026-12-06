@@ -3,7 +3,7 @@
   "category": "treatment",
   "order": 11,
   "priceFrom": null,
-  "image": null,
+  "image": "services/hair-mesotherapy.jpg",
   "content": {
     "en": {
       "name": "Hair Mesotherapy",

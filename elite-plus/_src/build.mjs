@@ -614,7 +614,8 @@ function categoryCard(lang, cat, items, ci) {
 function techniques(lang, full = false) {
   const T = I[lang].techniques;
   const [hc, hs] = full ? ['h2', 'h3'] : ['h3', 'h4'];
-  const card = (k) => `<article class="tcard"><${hc} class="tcard__hd"><span class="tcard__abbr">${esc(T[k].name)}</span> <span class="tcard__full">${esc(T[k].full)}</span></${hc}>
+  const techImg = (k) => (fs.existsSync(path.join(ROOT, `assets/img/tech/${k}.jpg`)) ? `<div class="tcard__img"><img src="${asset(`img/tech/${k}.jpg`)}" alt="${esc(`${T[k].name} – ${T[k].full}`)}" loading="lazy" decoding="async" width="800" height="500"></div>` : '');
+  const card = (k) => `<article class="tcard">${techImg(k)}<${hc} class="tcard__hd"><span class="tcard__abbr">${esc(T[k].name)}</span> <span class="tcard__full">${esc(T[k].full)}</span></${hc}>
     <p>${esc(T[k].d)}</p>
     ${full ? `<${hs} class="tcard__h">${esc(T.howH)}</${hs}><ol class="tcard__steps">${T[k].steps.map((x) => `<li>${esc(x)}</li>`).join('')}</ol>` : ''}
     <${hs} class="tcard__h">${esc(T.bestH)}</${hs}><ul class="checks">${T[k].best.map((x) => `<li>${icon('check', 'checks__ico')}<span>${esc(x)}</span></li>`).join('')}</ul></article>`;
@@ -843,7 +844,8 @@ function techniquesPage(lang) {
   const bc = breadcrumbs(lang, [{ name: L.nav.services, url: href(lang, 'services/') }, { name: T.nav }]);
   const t = techniques(lang, true);
   const clinicIcons = ['doctor', 'shield', 'check', 'heart'];
-  const body = `<section class="phero">${raysSvg('phero__rays')}<div class="wrap">${bc.html}<p class="label">${esc(T.label)}</p>${duo(T.h2a, T.h2b, 'h1', 'page-title')}<p class="phero__sub">${esc(T.sub)}</p>${ctaRow(lang, T.nav)}</div></section>
+  const heroImg = fs.existsSync(path.join(ROOT, 'assets/img/tech/fue-dhi.jpg')) ? `<div class="phero__img"><img src="${asset('img/tech/fue-dhi.jpg')}" alt="${esc(T.nav)}" width="800" height="600" fetchpriority="high"></div>` : '';
+  const body = `<section class="phero${heroImg ? ' phero--svc' : ''}">${raysSvg('phero__rays')}<div class="wrap${heroImg ? ' split' : ''}"><div>${bc.html}<p class="label">${esc(T.label)}</p>${duo(T.h2a, T.h2b, 'h1', 'page-title')}<p class="phero__sub">${esc(T.sub)}</p>${ctaRow(lang, T.nav)}</div>${heroImg}</div></section>
 <section class="sec sec--tech"><div class="wrap">${t.cards}${t.fact}</div></section>
 <section class="sec"><div class="wrap narrow"><h2 class="h2">${esc(T.tableH)}</h2>${t.table}</div></section>
 <section class="sec sec--grey"><div class="wrap"><h2 class="h2">${esc(T.clinicH)}</h2>${cfg.techniquesConfirmed ? '' : (PREVIEW ? `<p>${todo('Medical team to confirm these standards', 'techniquesConfirmed')}</p>` : '')}
