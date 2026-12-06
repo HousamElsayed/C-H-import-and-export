@@ -10,4 +10,4 @@
   Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob: https://wrkotkzgdzlpbbsgcoug.supabase.co; connect-src 'self' https://wrkotkzgdzlpbbsgcoug.supabase.co wss://wrkotkzgdzlpbbsgcoug.supabase.co; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'
 
 /assets/*
-  Cache-Control: public, max-age=300, must-revalidate
+  Cache-Control: no-cache
