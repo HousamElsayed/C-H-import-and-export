@@ -572,7 +572,7 @@
     openModal(`<div class="modal__h"><div><h2>${esc(s ? (s.full_name || s.email) : t.add)}</h2></div></div>
       <form class="modal__b" id="stf" novalidate>
         <div class="field"><label for="sn">${esc(t.name)}</label><input class="input" id="sn" value="${esc(s?.full_name || '')}" maxlength="80"></div>
-        ${s ? '' : `<div class="field"><label for="se">${esc(t.email)}</label><input class="input ltr" id="se" type="email" dir="ltr" autocomplete="off"></div>`}
+        <div class="field"><label for="se">${esc(t.email)}</label><input class="input ltr" id="se" type="email" dir="ltr" autocomplete="off" value="${esc(s?.email || '')}">${s ? `<span class="hint">${esc(t.emailHint)}</span>` : ''}</div>
         <div class="row2"><div class="field"><label for="sr">${esc(t.role)}</label><select class="select" id="sr"${self ? ' disabled' : ''}>${['coordinator', 'doctor', 'admin'].map((r) => `<option value="${r}"${(s?.role || 'coordinator') === r ? ' selected' : ''}>${esc(L().roles[r])}</option>`).join('')}</select></div>
           <div class="field"><label for="sbr">${esc(t.branch)}</label><select class="select" id="sbr"><option value="">${esc(t.allBranches)}</option>${BRANCHES.map((b) => `<option value="${b}"${s?.branch === b || (!s && b === BRANCHES[0]) ? ' selected' : ''}>${esc(L().clinics[b])}</option>`).join('')}</select></div></div>
         <p class="hint" style="margin:-6px 0 12px">${esc(t.branchHint)}</p>
@@ -588,7 +588,8 @@
       if ($('#sr').value !== 'admin' && !$('#sbr').value) { $('#serr').textContent = L().errors.BRANCH_REQUIRED; return; }
       try {
         if (s) {
-          await adminCall({ action: 'update', user_id: s.user_id, full_name: $('#sn').value.trim(), ...(self ? {} : { role: $('#sr').value }), branch: $('#sbr').value || null });
+          const newEmail = $('#se').value.trim().toLowerCase();
+          await adminCall({ action: 'update', user_id: s.user_id, full_name: $('#sn').value.trim(), ...(self ? {} : { role: $('#sr').value }), branch: $('#sbr').value || null, ...(newEmail && newEmail !== (s.email || '').toLowerCase() ? { email: newEmail } : {}) });
           closeModal(); toast(L().common.saved); refresh();
         } else {
           const r = await adminCall({ action: 'create', email: $('#se').value.trim(), full_name: $('#sn').value.trim(), role: $('#sr').value, branch: $('#sbr').value || null, phone: $('#sph').value.trim() || null });

@@ -1,7 +1,7 @@
 // Supabase Edge Function: POST /functions/v1/crm-admin — staff accounts for the Elite+ CRM.
 // Actions (caller must be an active admin):
 //   create         {email, full_name, role, branch, phone}  → {user_id, temp_password}
-//   update         {user_id, full_name?, role?, branch?, phone?, active?}
+//   update         {user_id, full_name?, role?, branch?, phone?, active?, email?}
 //   reset_password {user_id}                                  → {temp_password}
 // Bootstrap: while NO active admin exists, a request carrying header x-bootstrap = Vault secret 'crm_bootstrap_token' may
 // create the first admin. It switches itself off as soon as one admin exists.
@@ -112,9 +112,20 @@ Deno.serve(async (req) => {
       const fields = cleanStaff(body);
       // Never let an admin lock themselves out (deactivate or demote their own account).
       if (userId === callerId && (fields.active === false || (fields.role && fields.role !== 'admin'))) return json(h, 400, { error: 'SELF_LOCKOUT' });
-      if (!Object.keys(fields).length) return json(h, 400, { error: 'NOTHING_TO_UPDATE' });
+      let newEmail: string | null = null;
+      if ('email' in body) {
+        newEmail = String(body.email ?? '').trim().toLowerCase();
+        if (!EMAIL.test(newEmail)) return json(h, 400, { error: 'BAD_EMAIL' });
+      }
+      if (!Object.keys(fields).length && !newEmail) return json(h, 400, { error: 'NOTHING_TO_UPDATE' });
       const role = (fields.role ?? target.role) as string; const branch = ('branch' in fields ? fields.branch : target.branch) as string | null;
       if (role !== 'admin' && !branch) return json(h, 400, { error: 'BRANCH_REQUIRED' });
+      if (newEmail) {
+        // Login email change: confirmed directly (admins create accounts; staff never self-register).
+        const { error: ee } = await db.auth.admin.updateUserById(userId, { email: newEmail, email_confirm: true });
+        if (ee) return json(h, 409, { error: /already|exists|registered/i.test(ee.message) ? 'EMAIL_EXISTS' : 'UPDATE_FAILED' });
+        fields.email = newEmail;
+      }
       const { error } = await db.from('staff').update(fields).eq('user_id', userId);
       if (error) return json(h, 500, { error: 'UPDATE_FAILED' });
       if ('active' in fields) {
