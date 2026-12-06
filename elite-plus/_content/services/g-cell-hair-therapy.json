@@ -3,7 +3,7 @@
   "category": "treatment",
   "order": 7,
   "priceFrom": null,
-  "image": null,
+  "image": "services/g-cell-hair-therapy.jpg",
   "content": {
     "en": {
       "name": "G-Cell Hair Therapy",
