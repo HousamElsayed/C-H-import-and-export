@@ -4,6 +4,8 @@
   'use strict';
   const C = window.CRM_CONFIG;
   const D = window.CRM_I18N;
+  // A password-reset link lands here with type=recovery in the URL; read it before the client consumes it.
+  let RECOVERY = /type=recovery/.test(location.hash + location.search);
   const sb = window.supabase.createClient(C.supabaseUrl, C.supabaseKey, {
     auth: { persistSession: true, autoRefreshToken: true, storageKey: 'eliteplus-crm-auth' },
   });
@@ -147,11 +149,13 @@
       ${isNotice ? `<button class="btn btn--outline" type="button" id="logout2" style="width:100%">${esc(t.logout)}</button>` : `
       <div class="field"><label for="em">${esc(t.email)}</label><input class="input ltr" id="em" type="email" autocomplete="username" required dir="ltr"></div>
       <div class="field"><label for="pw">${esc(t.password)}</label><input class="input" id="pw" type="password" autocomplete="current-password" required dir="ltr"></div>
-      <button class="btn btn--primary" type="submit" style="width:100%">${esc(t.submit)}</button>`}
+      <button class="btn btn--primary" type="submit" style="width:100%">${esc(t.submit)}</button>
+      <button class="auth__link" type="button" id="forgot">${esc(t.forgot)}</button>`}
       <button class="auth__lang" type="button" id="authLang">${esc(L().otherName)}</button>
     </form></main>`;
     $('#authLang').onclick = toggleLang;
     if (isNotice) { $('#logout2').onclick = () => sb.auth.signOut(); return; }
+    $('#forgot').onclick = () => renderForgot($('#em').value.trim());
     $('#em').focus();
     $('#login').onsubmit = async (e) => {
       e.preventDefault();
@@ -163,20 +167,49 @@
     };
   }
 
+  // Self-service reset: Supabase emails a one-time link (sent from the clinic mailbox via SMTP).
+  // The answer is the same whether or not the address exists, so the form cannot be used to probe for staff emails.
+  function renderForgot(prefill = '') {
+    const t = L().login;
+    $('#app').innerHTML = `<main class="auth"><form class="auth__card" id="fg" novalidate>
+      <img class="auth__logo" src="assets/img/logo-navy.svg" alt="Elite+ Wellness Clinics" width="180" height="54">
+      <h1>${esc(t.resetTitle)}</h1><p class="sub">${esc(t.resetSub)}</p>
+      <div class="auth__ok" id="fgok" role="status" hidden></div><p class="form-err" id="fgerr" role="alert"></p>
+      <div class="field"><label for="fem">${esc(t.email)}</label><input class="input ltr" id="fem" type="email" autocomplete="username" required dir="ltr" value="${esc(prefill)}"></div>
+      <button class="btn btn--primary" type="submit" style="width:100%">${esc(t.resetSend)}</button>
+      <button class="auth__link" type="button" id="fgback">${esc(t.back)}</button>
+      <button class="auth__lang" type="button" id="authLang">${esc(L().otherName)}</button>
+    </form></main>`;
+    $('#authLang').onclick = () => { toggleLang(); renderForgot($('#fem')?.value || prefill); };
+    $('#fgback').onclick = () => renderLogin();
+    $('#fem').focus();
+    $('#fg').onsubmit = async (e) => {
+      e.preventDefault();
+      const email = $('#fem').value.trim();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { $('#fgerr').textContent = L().errors.BAD_EMAIL; return; }
+      const btn = $('#fg button[type=submit]'); btn.disabled = true; $('#fgerr').textContent = '';
+      const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin + location.pathname });
+      btn.disabled = false;
+      if (error && /fetch|network/i.test(error.message || '')) { $('#fgerr').textContent = L().errors.network; return; }
+      if (error && /rate|too many|seconds/i.test(error.message || '')) { $('#fgerr').textContent = t.resetWait; return; }
+      $('#fgok').hidden = false; $('#fgok').textContent = t.resetSent; btn.hidden = true;
+    };
+  }
+
   async function afterLogin(session) {
     S.user = session.user;
     const { data: me, error } = await sb.from('staff').select('*').eq('user_id', S.user.id).maybeSingle();
     if (error || !me || !me.active) return renderLogin(L().login.notStaff, true);
     S.me = me;
     if (!TABS().includes(S.view)) S.view = TABS()[0];
-    if (me.must_change_password) return renderPassword(true);
+    if (me.must_change_password || RECOVERY) return renderPassword(true, RECOVERY);
     $('#app').innerHTML = '<div class="boot"><img src="assets/img/logo-mark.svg" alt="" width="56" height="56"></div>';
     try { await loadAll(); } catch (e) { toast(await errText(e), true); }
     renderShell(); renderView(); startTimers();
   }
 
   const pwOk = (p) => p.length >= 10 && /[A-Za-z]/.test(p) && /\d/.test(p);
-  function renderPassword(forced) {
+  function renderPassword(forced, recovery = false) {
     const t = L().pw;
     const body = `<form id="pwf" novalidate>
       <div class="field"><label for="p1">${esc(t.new1)}</label><input class="input" id="p1" type="password" autocomplete="new-password" dir="ltr"></div>
@@ -191,12 +224,13 @@
       const { error } = await sb.auth.updateUser({ password: p1 });
       if (error) { $('#pwerr').textContent = await errText(error); return; }
       await sb.rpc('crm_password_changed');
+      if (RECOVERY) { RECOVERY = false; history.replaceState(null, '', location.pathname); }
       toast(t.done);
       if (forced) { const { data } = await sb.auth.getSession(); return afterLogin(data.session); }
       closeModal();
     };
     if (forced) {
-      $('#app').innerHTML = `<main class="auth"><div class="auth__card"><img class="auth__logo" src="assets/img/logo-navy.svg" alt="Elite+" width="180" height="54"><h1>${esc(t.title)}</h1><p class="sub">${esc(t.sub)}</p>${body}</div></main>`;
+      $('#app').innerHTML = `<main class="auth"><div class="auth__card"><img class="auth__logo" src="assets/img/logo-navy.svg" alt="Elite+" width="180" height="54"><h1>${esc(recovery ? t.recoverTitle : t.title)}</h1><p class="sub">${esc(recovery ? t.recoverSub : t.sub)}</p>${body}</div></main>`;
       $('#pwf').onsubmit = submit; $('#p1').focus();
     } else {
       openModal(`<div class="modal__h"><div><h2>${esc(t.change)}</h2></div></div><div class="modal__b">${body}</div>`);

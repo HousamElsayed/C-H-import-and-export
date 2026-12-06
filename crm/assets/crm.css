@@ -352,3 +352,6 @@ tbody tr[data-lead]:hover, tbody tr[data-camp]:hover, tbody tr[data-staff]:hover
 .imp-done { display: flex; align-items: baseline; gap: 12px; margin: 8px 0 12px; }
 .imp-done .big { font-size: 44px; font-weight: 800; color: var(--navy); line-height: 1; }
 @media (max-width: 720px) { .imp-map { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+.auth__link { font: inherit; display: block; margin: 12px auto 0; background: none; border: 0; color: var(--navy); font-weight: 700; text-decoration: underline; cursor: pointer; }
+.auth__ok { background: color-mix(in srgb, var(--good) 12%, transparent); color: var(--good); border-radius: 10px; padding: 12px 14px; margin: 0 0 14px; font-weight: 600; line-height: 1.5; }
