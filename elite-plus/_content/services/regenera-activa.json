@@ -3,7 +3,7 @@
   "category": "treatment",
   "order": 9,
   "priceFrom": null,
-  "image": null,
+  "image": "services/regenera-activa.jpg",
   "content": {
     "en": {
       "name": "Regenera Activa",

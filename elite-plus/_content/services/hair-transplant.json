@@ -3,7 +3,7 @@
   "category": "transplant",
   "order": 1,
   "priceFrom": null,
-  "image": null,
+  "image": "services/hair-transplant.jpg",
   "content": {
     "en": {
       "name": "Hair Transplant",

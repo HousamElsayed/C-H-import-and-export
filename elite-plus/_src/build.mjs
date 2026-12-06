@@ -954,7 +954,7 @@ function assessmentPage(lang) {
   const [t, d] = L.meta.pages.assessment;
   const data = {
     strings: A,
-    categories: cfg.serviceCategories.map((c, ci) => ({ id: c, name: L.categories[c].name, short: L.categories[c].short, image: asset(`img/ph-service-${ci + 1}.svg`) })),
+    categories: cfg.serviceCategories.map((c, ci) => ({ id: c, name: L.categories[c].name, short: L.categories[c].short, image: fs.existsSync(path.join(ROOT, `assets/img/assess/${c}.jpg`)) ? asset(`img/assess/${c}.jpg`) : asset(`img/ph-service-${ci + 1}.svg`) })),
     services: cfg.services.map((s, i) => ({ slug: s.slug, category: s.category, name: svc(s, lang).name ?? `Service ${i + 1}`, image: s.image ? imgSrc(s.image) : asset(`img/ph-service-${(i % 4) + 1}.svg`), questions: svc(s, lang).questions ?? null })),
     countries: COUNTRIES, defaultCountry: { en: 'GB', ar: 'SA', tr: 'TR', de: 'DE', es: 'ES' }[lang],
     endpoints: { lead: cfg.integrations.leadEndpoint, uploadUrl: cfg.integrations.uploadUrlEndpoint },

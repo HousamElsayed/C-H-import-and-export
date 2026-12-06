@@ -3,7 +3,7 @@
   "category": "treatment",
   "order": 10,
   "priceFrom": null,
-  "image": null,
+  "image": "services/prp-hair-treatment.jpg",
   "content": {
     "en": {
       "name": "PRP (Plasma) Hair Treatment",
