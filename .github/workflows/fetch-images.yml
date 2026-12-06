@@ -1,0 +1,45 @@
+# Downloads approved generated images listed in elite-plus/_content/image-fetch.json, converts them to
+# web sizes (WebP + JPEG) and commits them back. Runs only when that manifest changes.
+# Manifest: [{"url": "https://…png", "out": "services/hair-transplant", "w": 1600, "widths": [800,1200,1600,2400]}]
+# → elite-plus/assets/img/<out>.jpg + <out>.webp (+ <out>-<w>.webp per extra width, for the hero).
+name: Fetch approved images
+on:
+  push:
+    paths: ['elite-plus/_content/image-fetch.json']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: fetch-images-${{ github.ref }}
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download and convert
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq imagemagick webp >/dev/null
+          node -e '
+            const m = require("./elite-plus/_content/image-fetch.json");
+            const ok = /^https:\/\/(d8j0ntlcm91z4\.cloudfront\.net|d2ol7oe51mr4n9\.cloudfront\.net)\//;
+            const lines = m.map((x) => {
+              if (!ok.test(x.url) || !/^[a-z0-9/_-]+$/.test(x.out)) throw new Error("bad entry " + JSON.stringify(x));
+              return [x.url, x.out, x.w || 1600, (x.widths || []).join(" ")].join("\t");
+            });
+            require("fs").writeFileSync("/tmp/list.tsv", lines.join("\n") + "\n");'
+          while IFS=$'\t' read -r url out w widths; do
+            dst="elite-plus/assets/img/$out"; mkdir -p "$(dirname "$dst")"
+            curl -fsSL --retry 3 -o /tmp/src.png "$url"
+            convert /tmp/src.png -resize "${w}x>" -strip -quality 82 -interlace Plane "$dst.jpg"
+            cwebp -quiet -q 80 -resize "$w" 0 /tmp/src.png -o "$dst.webp" 2>/dev/null || cwebp -quiet -q 80 /tmp/src.png -o "$dst.webp"
+            for ww in $widths; do cwebp -quiet -q 80 -resize "$ww" 0 /tmp/src.png -o "$dst-$ww.webp"; done
+            echo "$out: $(du -h "$dst.jpg" | cut -f1) jpg, $(du -h "$dst.webp" | cut -f1) webp"
+          done < /tmp/list.tsv
+      - name: Commit
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add elite-plus/assets/img
+          git diff --cached --quiet && echo "nothing new" && exit 0
+          git commit -m "Images: fetch approved generated images [skip ci]"
+          git push
