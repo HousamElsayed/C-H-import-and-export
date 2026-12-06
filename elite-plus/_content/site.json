@@ -18,8 +18,8 @@
   },
   "hero": {
     "welcome": "hero/welcome.jpg",
-    "width": 1080,
-    "height": 450
+    "width": 2400,
+    "height": 1000
   },
   "promise": {
     "responseHours": 24
