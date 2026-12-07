@@ -12,8 +12,13 @@
 
   const STAGES = ['partial', 'new', 'contacted', 'qualified', 'booked', 'lost', 'spam'];
   const BOARD = ['new', 'contacted', 'qualified', 'booked', 'lost'];
-  const BRANCHES = ['rehab', 'sheraton', 'turkey'];          // member branches (each holds its own data)
-  const LEAD_BRANCHES = [...BRANCHES, 'egypt', 'unsure'];   // egypt (no branch) / unsure → admin only
+  const GROUPS = ['egypt', 'turkey'];                 // sales groups: every staff member and lead belongs to one
+  const LOCATIONS = ['rehab', 'sheraton', 'turkey'];  // physical clinics where appointments happen
+  const LEAD_BRANCHES = [...GROUPS, 'unsure'];        // unsure → admin queue
+  const KINDS = ['consultation', 'operation'];
+  const KIND_COLOR = { consultation: 'var(--s-new)', operation: 'var(--orange-deep)' };
+  const OP_LOCATIONS = ['sheraton', 'turkey'];        // operations only happen here
+  const groupOf = (b) => (b === 'rehab' || b === 'sheraton' ? 'egypt' : b);
   const OPEN = ['new', 'contacted', 'qualified'];
   const OUTCOMES = ['no_answer', 'contacted', 'qualified', 'booked', 'lost'];
   const OUTCOME_COLOR = { no_answer: 'var(--s-partial)', contacted: 'var(--s-contacted)', qualified: 'var(--s-qualified)', booked: 'var(--s-booked)', lost: 'var(--s-lost)' };
@@ -29,7 +34,7 @@
 
   const S = {
     lang: pickLang(), view: 'overview', user: null, me: null,
-    staff: [], leads: [], appts: [], clinics: [], hours: [], closures: [], campaigns: [], report: [],
+    staff: [], leads: [], appts: [], clinics: [], blocks: [], sched: { start: null }, hours: [], closures: [], campaigns: [], report: [],
     f: { clinic: 'all', q: '', stage: 'all', owner: 'all', incomplete: false },
     cal: { branch: null, start: null, day: null, slots: [] },
     open: null, events: [], loaded: false, lphotos: [], treated: [], urls: new Map(),
@@ -47,6 +52,12 @@
   const flag = (cc) => (/^[A-Z]{2}$/.test(cc || '') ? String.fromCodePoint(...[...cc].map((c) => 127397 + c.charCodeAt(0))) : '');
   const initials = (n) => (n || '?').trim().split(/\s+/).map((p) => p[0]).slice(0, 2).join('').toUpperCase();
   const svcName = (s) => (s ? L().services[s] || s.replace(/-/g, ' ') : '—');
+  const isBlocks = (b) => S.clinics.find((c) => c.branch === b)?.scheduling === 'blocks';
+  // Clinic locations this user works with (admin / no branch: all; otherwise the locations of their group).
+  const myLocations = () => S.clinics.map((c) => c.branch).filter((b) => isAdmin() || !S.me?.branch || groupOf(b) === S.me.branch);
+  const schedLocations = () => myLocations().filter(isBlocks);
+  const canEditSchedule = () => isAdmin() || isDoctor();
+  const saturdayOf = (ymd) => addDays(ymd, -((dow(ymd) + 1) % 7));
   const clinicTz = (b) => S.clinics.find((c) => c.branch === b)?.timezone || 'Europe/Istanbul';
   const staffById = (id) => S.staff.find((s) => s.user_id === id);
   const staffName = (id) => { if (!id) return L().common.unassigned; const s = staffById(id); return s ? (s.full_name || s.email || '—') : '—'; };
@@ -205,6 +216,7 @@
     if (me.must_change_password || RECOVERY) return renderPassword(true, RECOVERY);
     $('#app').innerHTML = '<div class="boot"><img src="assets/img/logo-mark.svg" alt="" width="56" height="56"></div>';
     try { await loadAll(); } catch (e) { toast(await errText(e), true); }
+    if (!TABS().includes(S.view)) S.view = TABS()[0];
     renderShell(); renderView(); startTimers();
   }
 
@@ -266,10 +278,11 @@
       sb.from('campaign_report').select('*'),
       sb.from('lead_photos').select('*').order('taken_on', { ascending: false }),
       sb.from('appointments').select('id,lead_id,branch,starts_at').eq('status', 'completed').gte('starts_at', new Date(Date.now() - 800 * DAY).toISOString()),
+      sb.from('availability_blocks').select('*').gte('ends_at', since).order('starts_at'),
     ]);
     const err = res.find((r) => r.error); if (err) throw err.error;
-    [S.staff, S.leads, S.appts, S.clinics, S.hours, S.closures, S.campaigns, S.report, S.lphotos, S.treated] = res.map((r) => r.data || []);
-    if (!S.cal.branch) S.cal.branch = S.me.branch || S.clinics[0]?.branch || 'turkey';
+    [S.staff, S.leads, S.appts, S.clinics, S.hours, S.closures, S.campaigns, S.report, S.lphotos, S.treated, S.blocks] = res.map((r) => r.data || []);
+    if (!S.cal.branch || !myLocations().includes(S.cal.branch)) S.cal.branch = myLocations()[0] || 'turkey';
     S.loaded = true;
   }
   async function refresh(opts = {}) {
@@ -289,7 +302,9 @@
   }
 
   // ---------------------------------------------------------------- shell
-  const TABS = () => (isDoctor() ? ['photos', 'calendar', 'requests'] : ['overview', 'clients', 'calendar', 'photos', 'inbox', 'campaigns', 'requests', ...(isAdmin() ? ['team', 'settings'] : [])]);
+  // The schedule tab exists while clinics are unknown (before the first load) or when the user has a scheduled location.
+  const hasSched = () => !S.loaded || schedLocations().length > 0;
+  const TABS = () => (isDoctor() ? [...(hasSched() ? ['schedule'] : []), 'calendar', 'photos', 'requests'] : ['overview', 'clients', 'calendar', ...(hasSched() ? ['schedule'] : []), 'photos', 'inbox', 'campaigns', 'requests', ...(isAdmin() ? ['team', 'settings'] : [])]);
   function renderShell() {
     const t = L();
     $('#app').innerHTML = `<header class="hdr"><div class="hdr__in">
@@ -445,7 +460,7 @@
   // ---------------------------------------------------------------- calendar & availability
   VIEWS.calendar = () => {
     const t = L().calendar;
-    const branches = multiClinic() ? S.clinics.map((c) => c.branch) : [S.me.branch];
+    const branches = myLocations();
     if (!branches.includes(S.cal.branch)) S.cal.branch = branches[0];
     const tz = clinicTz(S.cal.branch);
     const today = tzYMD(new Date(), tz);
@@ -509,7 +524,7 @@
       <div class="legend no-print"><span><i style="background:color-mix(in srgb,var(--good) 12%,#fff)"></i>${esc(t.free)}</span><span><i style="background:color-mix(in srgb,var(--warn) 16%,#fff)"></i>${esc(t.partly)}</span><span><i style="background:color-mix(in srgb,var(--bad) 14%,#fff)"></i>${esc(t.full)}</span><span><i style="background:#EEEBE7"></i>${esc(t.closed)}</span></div>
       <div class="panel mt agenda"><div class="print-only"><img src="assets/img/logo-navy.svg" alt="Elite+" height="40"></div>
         <h3>${esc(t.agenda)} — ${esc(L().clinics[S.cal.branch])} · ${esc(fmtLongDay(S.cal.day))}<span class="ct">${esc(t.count(dayAppts.length))}</span></h3>
-        <div class="list">${dayAppts.map((a) => { const l = S.leads.find((x) => x.id === a.lead_id); return `<button class="li" data-appt="${a.id}"><span class="time ltr tnum">${tzHM(new Date(a.starts_at), tz)}–${tzHM(new Date(a.ends_at), tz)}</span><span class="grow"><span class="t">${esc(l?.name || '—')} ${flag(l?.country)}</span><span class="s">${esc(svcName(a.service || l?.service))} · ${esc(staffName(l?.assigned_to))}</span></span>${apptPill(a.status)}</button>`; }).join('') || `<p class="empty">${esc(t.emptyDay)}</p>`}</div>
+        <div class="list">${dayAppts.map((a) => { const l = S.leads.find((x) => x.id === a.lead_id); return `<button class="li" data-appt="${a.id}"><span class="time ltr tnum">${tzHM(new Date(a.starts_at), tz)}–${tzHM(new Date(a.ends_at), tz)}</span><span class="grow"><span class="t">${esc(l?.name || '—')} ${flag(l?.country)}</span><span class="s">${a.kind ? esc(L().kinds[a.kind]) + ' · ' : ''}${esc(svcName(a.service || l?.service))} · ${esc(staffName(l?.assigned_to))}</span></span>${apptPill(a.status)}</button>`; }).join('') || `<p class="empty">${esc(t.emptyDay)}</p>`}</div>
         <div class="toolbar no-print" style="margin:14px 0 0"><button class="btn btn--ghost btn--sm" id="printDay">${esc(L().common.print)}</button>${isAdmin() ? `<button class="btn btn--navy btn--sm" id="sendDay">${esc(t.send)}</button>` : ''}</div>
       </div>`;
   }
@@ -519,6 +534,121 @@
     b.disabled = false;
     if (error) return toast(await errText(error), true);
     toast(data?.sent ? L().calendar.sent : L().calendar.notConfigured, !data?.sent);
+  }
+
+  // ---------------------------------------------------------------- doctor schedule (weekly blocks, Saturday → Friday)
+  // The doctor (or an admin) publishes consultation and operation blocks; sales can only book into them.
+  VIEWS.schedule = () => {
+    const t = L().sched;
+    const locs = schedLocations();
+    const tz = clinicTz(locs[0]);
+    const today = tzYMD(new Date(), tz);
+    if (!S.sched.start) S.sched.start = saturdayOf(today);
+    const edit = canEditSchedule() && locs.length > 0;
+    const end = addDays(S.sched.start, 6);
+    return { title: t.title, sub: t.sub,
+      actions: edit ? `<button class="btn btn--primary btn--sm" id="schAdd">+ ${esc(t.add)}</button>` : '',
+      tools: `<div class="toolbar no-print"><div class="cal-tools">
+          <button class="btn btn--ghost btn--sm" id="schPrev" aria-label="${esc(L().common.prev)}">${S.lang === 'ar' ? '→' : '←'}</button>
+          <button class="btn btn--ghost btn--sm" id="schToday">${esc(L().calendar.thisWeek)}</button>
+          <button class="btn btn--ghost btn--sm" id="schNext" aria-label="${esc(L().common.next)}">${S.lang === 'ar' ? '←' : '→'}</button>
+          <span class="cal-title">${esc(fmtDate(S.sched.start + 'T12:00:00Z', 'UTC'))} – ${esc(fmtDate(end + 'T12:00:00Z', 'UTC'))}</span>${locs.length ? `<span class="muted">${esc(L().calendar.tzNote(tz))}</span>` : ''}
+          ${edit ? `<button class="btn btn--ghost btn--sm" id="schCopy">${esc(t.copyPrev)}</button>` : ''}</div></div>`,
+      bind: () => {
+        $('#schPrev').onclick = () => { S.sched.start = addDays(S.sched.start, -7); renderView(); };
+        $('#schNext').onclick = () => { S.sched.start = addDays(S.sched.start, 7); renderView(); };
+        $('#schToday').onclick = () => { S.sched.start = saturdayOf(today); renderView(); };
+        const add = $('#schAdd'); if (add) add.onclick = () => openBlock(null, S.sched.start < today ? today : S.sched.start);
+        const cp = $('#schCopy');
+        if (cp) cp.onclick = async () => {
+          if (!window.confirm(t.copyConfirm)) return;
+          cp.disabled = true;
+          const { data, error } = await sb.rpc('crm_blocks_copy_week', { p_group: groupOf(locs[0]), p_from: addDays(S.sched.start, -7), p_to: S.sched.start });
+          cp.disabled = false;
+          if (error) return toast(await errText(error), true);
+          toast(t.copied(data || 0)); await refresh();
+        };
+      },
+      body: () => scheduleBody(),
+      bindBody: () => {
+        $$('#vbody [data-block]').forEach((el) => { el.onclick = () => openBlock(S.blocks.find((b) => b.id === el.dataset.block)); });
+        $$('#vbody [data-add]').forEach((el) => { el.onclick = () => openBlock(null, el.dataset.add); });
+      } };
+  };
+  const blockBooked = (b) => S.appts.filter((a) => a.block_id === b.id && ['scheduled', 'confirmed'].includes(a.status)).length;
+  const blockPlaces = (b) => (b.kind === 'operation' ? b.capacity : Math.floor((Date.parse(b.ends_at) - Date.parse(b.starts_at)) / (b.slot_minutes * MIN)) * b.capacity);
+  function scheduleBody() {
+    const t = L().sched; const locs = schedLocations();
+    if (!locs.length) return `<div class="panel"><p class="empty">${esc(t.none)}</p></div>`;
+    const today = tzYMD(new Date(), clinicTz(locs[0])); const edit = canEditSchedule();
+    const days = Array.from({ length: 7 }, (_, i) => addDays(S.sched.start, i));
+    const blocks = S.blocks.filter((b) => locs.includes(b.branch));
+    return `<div class="wk">${days.map((d) => {
+      const list = blocks.filter((b) => tzYMD(new Date(b.starts_at), clinicTz(b.branch)) === d);
+      const past = d < today;
+      return `<section class="wk__day${d === today ? ' today' : ''}${past ? ' past' : ''}"><h4>${esc(fmtDate(d + 'T12:00:00Z', 'UTC'))}</h4>
+        ${list.map((b) => {
+          const bt = clinicTz(b.branch); const n = blockBooked(b); const cap = blockPlaces(b); const tag = edit ? 'button' : 'div';
+          return `<${tag} class="blk"${edit ? ` data-block="${b.id}"` : ''} style="--c:${KIND_COLOR[b.kind]}"><b>${esc(L().kinds[b.kind])}</b><span class="ltr tnum">${tzHM(new Date(b.starts_at), bt)}–${tzHM(new Date(b.ends_at), bt)}</span><span>📍 ${esc(L().clinicShort[b.branch])}</span><small class="muted">${esc(b.kind === 'consultation' ? t.every(b.slot_minutes, b.capacity) : t.ops(b.capacity))}</small><small class="${n >= cap ? 'bad' : 'good'}">${esc(t.booked(n, cap))}</small>${b.note ? `<small class="muted">${esc(b.note)}</small>` : ''}</${tag}>`;
+        }).join('') || `<p class="empty">${esc(t.empty)}</p>`}
+        ${edit && !past ? `<button class="btn btn--ghost btn--sm wk__add" data-add="${d}">+ ${esc(t.add)}</button>` : ''}</section>`;
+    }).join('')}</div>
+    <div class="legend">${KINDS.map((k) => `<span><i style="background:${KIND_COLOR[k]}"></i>${esc(L().kinds[k])}</span>`).join('')}</div>
+    ${edit ? '' : `<p class="muted mt">${esc(t.readOnly)}</p>`}`;
+  }
+  function openBlock(b, day) {
+    if (!canEditSchedule()) return;
+    const t = L().sched; const locs = schedLocations();
+    const st = { kind: b?.kind || 'consultation', branch: b?.branch || locs[0] };
+    const tz = clinicTz(st.branch);
+    const d0 = b ? tzYMD(new Date(b.starts_at), tz) : day;
+    const booked = b ? blockBooked(b) : 0;
+    openModal(`<div class="modal__h"><div><h2>${esc(b ? t.edit : t.add)}</h2><p>${esc(booked ? t.hasBookings(booked) : t.modalSub)}</p></div></div>
+      <form class="modal__b" id="blf" novalidate>
+        <div class="field"><span class="k">${esc(L().outcome.kind)}</span><div class="seg" role="group">${KINDS.map((k) => `<button type="button" data-bkind="${k}" aria-pressed="${st.kind === k}" style="--c:${KIND_COLOR[k]}"><span class="dot" style="--c:${KIND_COLOR[k]}"></span>${esc(L().kinds[k])}</button>`).join('')}</div></div>
+        <div class="field"><span class="k">${esc(L().outcome.clinic)}</span><div class="seg" role="group" id="blocs"></div><p class="seg-hint" id="blhint"></p></div>
+        <div class="row2"><div class="field"><label for="bday">${esc(t.date)}</label><input class="input" type="date" id="bday" value="${esc(d0)}" min="${tzYMD(new Date(), tz)}"></div>
+          <div class="row2"><div class="field"><label for="bs">${esc(t.from)}</label><input class="input ltr tnum" type="time" id="bs" step="300" value="${b ? tzHM(new Date(b.starts_at), tz) : '10:00'}"></div><div class="field"><label for="be">${esc(t.to)}</label><input class="input ltr tnum" type="time" id="be" step="300" value="${b ? tzHM(new Date(b.ends_at), tz) : '14:00'}"></div></div></div>
+        <div class="row2"><div class="field" id="bslotf"><label for="bslot">${esc(t.slot)}</label><select class="select" id="bslot">${[15, 20, 30, 45, 60, 90, 120].map((m) => `<option value="${m}"${(b?.slot_minutes || 30) === m ? ' selected' : ''}>${m}</option>`).join('')}</select></div>
+          <div class="field"><label for="bcap" id="bcapl"></label><input class="input tnum" type="number" id="bcap" min="1" max="20" value="${b?.capacity || 1}"></div></div>
+        <p class="notice" id="bsum" style="margin:0 0 14px"></p>
+        <div class="field"><label for="bnote">${esc(t.note)}</label><input class="input" id="bnote" maxlength="300" value="${esc(b?.note || '')}"></div>
+        <p class="form-err" id="berr" role="alert"></p>
+      </form>
+      <div class="modal__f">${b ? `<button class="btn btn--danger spacer" type="button" id="bdel">${esc(L().common.delete)}</button>` : '<span class="spacer"></span>'}<button class="btn btn--ghost" type="button" data-close>${esc(L().common.cancel)}</button><button class="btn btn--primary" type="submit" form="blf" id="bsave">${esc(L().common.save)}</button></div>`);
+    const mins = (hm) => { const [h, m] = (hm || '').split(':').map(Number); return h * 60 + m; };
+    const sync = () => {
+      const ok = (x) => st.kind !== 'operation' || OP_LOCATIONS.includes(x);
+      if (!ok(st.branch)) st.branch = locs.find(ok) || st.branch;
+      $('#blocs').innerHTML = locs.map((x) => `<button type="button" data-bloc="${x}" aria-pressed="${st.branch === x}"${ok(x) ? '' : ' disabled'}>${esc(L().clinics[x])}</button>`).join('');
+      $$('#blocs [data-bloc]').forEach((x) => { x.onclick = () => { st.branch = x.dataset.bloc; sync(); }; });
+      $('#blhint').textContent = st.kind === 'operation' ? L().outcome.opOnly : '';
+      $('#bslotf').hidden = st.kind !== 'consultation';
+      $('#bcapl').textContent = st.kind === 'consultation' ? t.capCons : t.capOp;
+      const len = mins($('#be').value) - mins($('#bs').value); const cap = Math.max(1, Number($('#bcap').value) || 1);
+      const n = st.kind === 'consultation' ? Math.floor(len / Number($('#bslot').value)) : 1;
+      $('#bsum').textContent = len > 0 ? (st.kind === 'consultation' ? t.sumCons(n, n * cap) : t.sumOp(cap)) : L().errors.BAD_TIME;
+    };
+    $$('[data-bkind]').forEach((x) => { x.onclick = () => { st.kind = x.dataset.bkind; $$('[data-bkind]').forEach((y) => y.setAttribute('aria-pressed', String(y === x))); sync(); }; });
+    ['#bs', '#be', '#bslot', '#bcap'].forEach((id) => { $(id).addEventListener('input', sync); $(id).addEventListener('change', sync); });
+    sync();
+    $('#blf').onsubmit = async (e) => {
+      e.preventDefault(); $('#berr').textContent = '';
+      if (!$('#bday').value || mins($('#be').value) <= mins($('#bs').value)) { $('#berr').textContent = L().errors.BAD_TIME; return; }
+      $('#bsave').disabled = true;
+      const { error } = await sb.rpc('crm_block_save', { p_id: b?.id || null, p_branch: st.branch, p_kind: st.kind, p_day: $('#bday').value, p_start: $('#bs').value, p_end: $('#be').value,
+        p_slot_minutes: st.kind === 'consultation' ? Number($('#bslot').value) : null, p_capacity: Number($('#bcap').value), p_note: $('#bnote').value.trim() || null });
+      $('#bsave').disabled = false;
+      if (error) { $('#berr').textContent = await errText(error); return; }
+      closeModal(); toast(L().common.saved); await refresh();
+    };
+    const del = $('#bdel');
+    if (del) del.onclick = async () => {
+      if (!window.confirm(t.delConfirm)) return;
+      const { error } = await sb.rpc('crm_block_delete', { p_id: b.id });
+      if (error) { $('#berr').textContent = await errText(error); return; }
+      closeModal(); toast(t.deleted); await refresh();
+    };
   }
 
   // ---------------------------------------------------------------- inbox (channels to connect)
@@ -554,7 +684,7 @@
       <form class="modal__b" id="campf" novalidate>
         <div class="field"><label for="cn">${esc(t.name)}</label><input class="input" id="cn" value="${esc(v.name)}" maxlength="120" required></div>
         <div class="row2"><div class="field"><label for="cch">${esc(t.channel)}</label><select class="select" id="cch">${Object.keys(L().channels).map((k) => `<option value="${k}"${v.channel === k ? ' selected' : ''}>${esc(L().channels[k])}</option>`).join('')}</select></div>
-          <div class="field"><label for="cbr">${esc(L().lead.clinic)}</label><select class="select" id="cbr"><option value="">${esc(L().common.allClinics)}</option>${BRANCHES.map((b) => `<option value="${b}"${v.branch === b ? ' selected' : ''}>${esc(L().clinicShort[b])}</option>`).join('')}</select></div></div>
+          <div class="field"><label for="cbr">${esc(L().lead.clinic)}</label><select class="select" id="cbr"><option value="">${esc(L().common.allClinics)}</option>${GROUPS.map((b) => `<option value="${b}"${groupOf(v.branch) === b ? ' selected' : ''}>${esc(L().clinicShort[b])}</option>`).join('')}</select></div></div>
         <div class="field"><label for="ccode">${esc(t.code)}</label><input class="input ltr" id="ccode" dir="ltr" value="${esc(v.utm_campaign || '')}" pattern="[A-Za-z0-9._-]{1,80}"><span class="hint">${esc(t.codeHint)}</span></div>
         <div class="row2"><div class="field"><label for="cs">${esc(t.start)}</label><input class="input" id="cs" type="date" value="${esc(v.starts_on || '')}"></div><div class="field"><label for="ce">${esc(t.end)}</label><input class="input" id="ce" type="date" value="${esc(v.ends_on || '')}"></div></div>
         <div class="row2"><div class="field"><label for="csp">${esc(t.spend)}</label><input class="input tnum" id="csp" type="number" min="0" step="1" value="${esc(v.spend)}"></div><div class="field"><label for="ccur">${esc(t.currency)}</label><select class="select" id="ccur">${['EGP', 'EUR', 'USD', 'TRY', 'GBP', 'SAR', 'AED'].map((k) => `<option${v.currency === k ? ' selected' : ''}>${k}</option>`).join('')}</select></div></div>
@@ -608,14 +738,14 @@
         <div class="field"><label for="sn">${esc(t.name)}</label><input class="input" id="sn" value="${esc(s?.full_name || '')}" maxlength="80"></div>
         <div class="field"><label for="se">${esc(t.email)}</label><input class="input ltr" id="se" type="email" dir="ltr" autocomplete="off" value="${esc(s?.email || '')}">${s ? `<span class="hint">${esc(t.emailHint)}</span>` : ''}</div>
         <div class="row2"><div class="field"><label for="sr">${esc(t.role)}</label><select class="select" id="sr"${self ? ' disabled' : ''}>${['coordinator', 'doctor', 'admin'].map((r) => `<option value="${r}"${(s?.role || 'coordinator') === r ? ' selected' : ''}>${esc(L().roles[r])}</option>`).join('')}</select></div>
-          <div class="field"><label for="sbr">${esc(t.branch)}</label><select class="select" id="sbr"><option value="">${esc(t.allBranches)}</option>${BRANCHES.map((b) => `<option value="${b}"${s?.branch === b || (!s && b === BRANCHES[0]) ? ' selected' : ''}>${esc(L().clinics[b])}</option>`).join('')}</select></div></div>
+          <div class="field"><label for="sbr">${esc(t.branch)}</label><select class="select" id="sbr"><option value="">${esc(t.allBranches)}</option>${GROUPS.map((b) => `<option value="${b}"${groupOf(s?.branch) === b || (!s && b === GROUPS[0]) ? ' selected' : ''}>${esc(L().clinics[b])}</option>`).join('')}</select></div></div>
         <p class="hint" style="margin:-6px 0 12px">${esc(t.branchHint)}</p>
         ${s ? '' : `<div class="field"><label for="sph">${esc(t.phone)}</label><input class="input ltr" id="sph" dir="ltr" placeholder="+20…"></div>`}
         <p class="form-err" id="serr" role="alert"></p>
       </form>
       <div class="modal__f">${s && !self ? `<button class="btn btn--danger btn--sm" type="button" id="sact">${esc(s.active ? t.deactivate : t.activate)}</button><button class="btn btn--ghost btn--sm spacer" type="button" id="sreset">${esc(t.reset)}</button>` : '<span class="spacer"></span>'}<button class="btn btn--ghost" type="button" data-close>${esc(L().common.cancel)}</button><button class="btn btn--primary" type="submit" form="stf">${esc(L().common.save)}</button></div>`);
     // Only admins may have "all branches"; coordinators and doctors belong to exactly one branch.
-    const syncBranch = () => { const admin = $('#sr').value === 'admin'; const all = $('#sbr option[value=""]'); all.disabled = !admin; if (!admin && !$('#sbr').value) $('#sbr').value = BRANCHES[0]; };
+    const syncBranch = () => { const admin = $('#sr').value === 'admin'; const all = $('#sbr option[value=""]'); all.disabled = !admin; if (!admin && !$('#sbr').value) $('#sbr').value = GROUPS[0]; };
     $('#sr').addEventListener('change', syncBranch); syncBranch();
     $('#stf').onsubmit = async (e) => {
       e.preventDefault();
@@ -638,7 +768,7 @@
   // ---------------------------------------------------------------- settings (admin)
   VIEWS.settings = () => {
     const t = L().settingsView;
-    return { title: t.title, sub: t.sub, body: () => `<div class="grid grid--2">${S.clinics.map((c) => {
+    return { title: t.title, sub: t.sub, body: () => `<div class="grid grid--2">${S.clinics.filter((c) => c.scheduling !== 'blocks').map((c) => {
       const hrs = (wd) => S.hours.find((h) => h.branch === c.branch && h.weekday === wd);
       const closures = S.closures.filter((x) => x.branch === c.branch);
       return `<form class="panel" data-clinic="${c.branch}"><h3>${esc(S.lang === 'ar' ? c.name_ar : c.name_en)}<span class="ct ltr">${esc(c.timezone)}</span></h3>
@@ -714,7 +844,7 @@
     const appts = S.appts.filter((a) => a.lead_id === l.id).sort((a, b) => Date.parse(b.starts_at) - Date.parse(a.starts_at));
     const sla = slaInfo(l);
     const camp = S.campaigns.find((c) => c.id === l.campaign_id);
-    const canAssign = S.staff.filter((x) => x.active && x.role !== 'doctor' && (x.role === 'admin' || x.branch === l.branch));
+    const canAssign = S.staff.filter((x) => x.active && x.role !== 'doctor' && (x.role === 'admin' || x.branch === groupOf(l.branch)));
     const ans = Object.entries(l.answers || {}).filter(([k]) => k !== 'import').map(([k, v]) => `<dt>${esc(L().answers[k] || k.replace(/^q_/, '').replace(/_/g, ' '))}</dt><dd>${esc(L().answers[v] || (typeof v === 'string' ? v.replace(/^norwood-/, 'Norwood ').replace(/^ludwig-/, 'Ludwig ') : JSON.stringify(v)))}</dd>`).join('');
     const phoneDigits = (l.phone || '').replace(/[^\d]/g, '');
     const items = photoItems(l);
@@ -723,8 +853,8 @@
       <div class="dr__b">
         <div class="stages" aria-label="${esc(L().requestsView.colStage)}">${['new', 'contacted', 'qualified', 'booked', 'lost'].map((st) => `<span class="stage" style="--c:${stageColor(st)}"${l.status === st ? ' aria-current="step"' : ''}>${esc(L().stages[st])}</span>`).join('')}${l.status === 'partial' ? `<span class="stage" style="--c:var(--s-partial)" aria-current="step">${esc(L().stages.partial)}</span>` : ''}</div>
         ${isDoctor() ? `<p class="notice">🩺 ${esc(t.doctorView)}</p>` : ''}
-        ${isAdmin() && (!BRANCHES.includes(l.branch) || !S.staff.some((x) => x.active && x.role === 'coordinator' && x.branch === l.branch)) ? `<p class="notice">🏷 ${esc(t.adminQueue)}</p>` : ''}
-        ${isAdmin() ? `<div class="field" style="margin:0"><label for="mvbr">${esc(t.moveBranch)}</label><select class="select" id="mvbr">${BRANCHES.includes(l.branch) ? '' : `<option value="" selected>${esc(L().clinics[l.branch])}</option>`}${BRANCHES.map((b) => `<option value="${b}"${l.branch === b ? ' selected' : ''}>${esc(L().clinics[b])}</option>`).join('')}</select></div>` : ''}
+        ${isAdmin() && (!GROUPS.includes(l.branch) || !S.staff.some((x) => x.active && x.role === 'coordinator' && x.branch === l.branch)) ? `<p class="notice">🏷 ${esc(t.adminQueue)}</p>` : ''}
+        ${isAdmin() ? `<div class="field" style="margin:0"><label for="mvbr">${esc(t.moveBranch)}</label><select class="select" id="mvbr">${GROUPS.includes(l.branch) ? '' : `<option value="" selected>${esc(L().clinics[l.branch])}</option>`}${GROUPS.map((b) => `<option value="${b}"${l.branch === b ? ' selected' : ''}>${esc(L().clinics[b])}</option>`).join('')}</select></div>` : ''}
         ${sla ? `<div><span class="sla sla--${sla.cls}">⏱ ${esc(t.sla)}: ${esc(sla.txt)}</span></div>` : ''}
         <div class="panel"><div class="dl">
           <div><div class="k">${esc(t.phone)}</div><div class="v ltr tnum">${esc(l.phone)}</div></div>
@@ -816,23 +946,59 @@
     }
     return '';
   }
+  // Doctor-schedule slots: day chips (only days with published times) and the chosen day's slots.
+  // st.bslots = future rows of crm_block_slots; mine(s) = 1 when the appointment being moved sits in that slot.
+  function blockPicker(st, { daysEl, slotsEl, tz, mine = () => 0, onPick }) {
+    const t = L().outcome;
+    const list = st.bslots || [];
+    const dayOf = (s) => tzYMD(new Date(s.slot_start), tz);
+    const days = [...new Set(list.map(dayOf))];
+    if (!days.length) { daysEl.innerHTML = ''; slotsEl.innerHTML = `<p class="empty">${esc(t.noSchedule)}</p>`; return; }
+    const freeOf = (s) => s.capacity - s.booked + mine(s);
+    const freeOn = (d) => list.filter((s) => dayOf(s) === d && freeOf(s) > 0).length;
+    if (!days.includes(st.day)) st.day = days.find((d) => freeOn(d) > 0) || days[0];
+    daysEl.innerHTML = days.map((d) => { const n = freeOn(d); return `<button type="button" class="day" data-day="${d}" aria-pressed="${d === st.day}"><b>${esc(fmtDate(d + 'T12:00:00Z', 'UTC'))}</b><small class="${n ? '' : 'bad'}">${esc(n ? t.free(n) : t.full)}</small></button>`; }).join('');
+    const draw = () => {
+      slotsEl.innerHTML = list.filter((s) => dayOf(s) === st.day).map((s) => {
+        const f = freeOf(s); const op = s.kind === 'operation';
+        return `<button type="button" class="slot${op ? ' slot--wide' : ''}" data-slot="${esc(s.slot_start)}" aria-pressed="${st.slot === s.slot_start}"${f > 0 ? '' : ' disabled'}><span class="ltr tnum">${tzHM(new Date(s.slot_start), tz)}${op ? '–' + tzHM(new Date(s.slot_end), tz) : ''}</span><small>${esc(f > 0 ? t.free(f) : t.full)}</small></button>`;
+      }).join('');
+      $$('.slot', slotsEl).forEach((b) => { b.onclick = () => { st.slot = b.dataset.slot; $$('.slot', slotsEl).forEach((x) => x.setAttribute('aria-pressed', String(x === b))); onPick(); }; });
+    };
+    $$('.day', daysEl).forEach((b) => { b.onclick = () => { st.day = b.dataset.day; st.slot = null; $$('.day', daysEl).forEach((x) => x.setAttribute('aria-pressed', String(x === b))); draw(); onPick(); }; });
+    draw();
+  }
+  async function fetchBlockSlots(branch, kind) {
+    const tz = clinicTz(branch);
+    const { data, error } = await sb.rpc('crm_block_slots', { p_branch: branch, p_kind: kind, p_from: tzYMD(new Date(), tz), p_days: 42 });
+    if (error) throw error;
+    const now = Date.now();
+    return (data || []).filter((s) => Date.parse(s.slot_start) > now);
+  }
+
   function openOutcome(l, fromCall = false) {
     if ($('.modal-wrap')) return;
     const t = L().outcome;
     const tomorrow = new Date(startOfLocalDay(1).getTime() + 10 * HOUR);
-    const needBranch = !BRANCHES.includes(l.branch);
-    const st = { outcome: null, branch: needBranch ? (S.me.branch || BRANCHES[0]) : l.branch, date: null, minutes: SERVICE_MINUTES[l.service] || 60, slot: null, slots: [] };
+    // Where this lead can be booked: the locations of its group (Egypt → Rehab / Sheraton), or any location for an unsure lead.
+    const group = groupOf(l.branch);
+    const locs = GROUPS.includes(group) ? myLocations().filter((b) => groupOf(b) === group) : myLocations();
+    const withKinds = locs.some(isBlocks);
+    const st = { outcome: null, kind: 'consultation', branch: locs[0] || 'turkey', date: null, minutes: SERVICE_MINUTES[l.service] || 60, slot: null, slots: [], bslots: [], day: null, loaded: false };
     const tz0 = clinicTz(st.branch);
     st.date = addDays(tzYMD(new Date(), tz0), 1);
+    const allowed = (b) => !(withKinds && isBlocks(b) && st.kind === 'operation' && !OP_LOCATIONS.includes(b));
     openModal(`<div class="modal__h"><div><h2>${esc(t.title)} — ${esc(l.name)}</h2><p>${esc(t.sub)}</p></div></div>
       <form class="modal__b" id="ocf" novalidate>
         <div class="field"><span class="k">${esc(t.result)}</span><div class="seg" role="group">${OUTCOMES.map((o) => `<button type="button" data-outcome="${o}" aria-pressed="false" style="--c:${OUTCOME_COLOR[o]}"><span class="dot" style="--c:${OUTCOME_COLOR[o]}"></span>${esc(L().outcomes[o])}</button>`).join('')}</div><p class="seg-hint" id="ochint"></p></div>
         <div id="obooked" hidden>
-          ${needBranch ? `<div class="field"><label for="obr">${esc(t.clinic)}</label><select class="select" id="obr">${BRANCHES.map((b) => `<option value="${b}"${st.branch === b ? ' selected' : ''}>${esc(L().clinics[b])}</option>`).join('')}</select></div>` : ''}
-          <div class="row2"><div class="field"><label for="odate">${esc(t.date)}</label><input class="input" type="date" id="odate" value="${st.date}" min="${tzYMD(new Date(), tz0)}"></div>
-            <div class="field"><label for="omin">${esc(t.duration)}</label><select class="select" id="omin">${DURATIONS.map((m) => `<option value="${m}"${st.minutes === m ? ' selected' : ''}>${esc(t.mins[m])}</option>`).join('')}</select></div></div>
+          ${withKinds ? `<div class="field"><span class="k">${esc(t.kind)}</span><div class="seg" role="group">${KINDS.map((k) => `<button type="button" data-kind="${k}" aria-pressed="${st.kind === k}" style="--c:${KIND_COLOR[k]}"><span class="dot" style="--c:${KIND_COLOR[k]}"></span>${esc(L().kinds[k])}</button>`).join('')}</div></div>` : ''}
+          <div class="field" id="olocf"${locs.length > 1 ? '' : ' hidden'}><span class="k">${esc(t.clinic)}</span><div class="seg" role="group" id="olocs"></div><p class="seg-hint" id="olochint"></p></div>
+          <div id="ohours"><div class="row2"><div class="field"><label for="odate">${esc(t.date)}</label><input class="input" type="date" id="odate" value="${st.date}" min="${tzYMD(new Date(), tz0)}"></div>
+            <div class="field"><label for="omin">${esc(t.duration)}</label><select class="select" id="omin">${DURATIONS.map((m) => `<option value="${m}"${st.minutes === m ? ' selected' : ''}>${esc(t.mins[m])}</option>`).join('')}</select></div></div></div>
+          <div class="field" id="odaysf" hidden><span class="k">${esc(t.day)}</span><div class="days" id="odays"></div></div>
           <div class="field"><span class="k">${esc(t.slots)} <span class="muted" id="otz"></span></span><div class="slots" id="oslots"></div></div>
-          ${isAdmin() ? `<div class="field"><label for="ocustom">${esc(t.adminTime)}</label><input class="input ltr" type="time" id="ocustom" style="max-width:180px"></div>` : ''}
+          ${isAdmin() ? `<div class="field" id="ocustomf"><label for="ocustom">${esc(t.adminTime)}</label><input class="input ltr" type="time" id="ocustom" style="max-width:180px"></div>` : ''}
           <div class="field"><label for="oval">${esc(t.value)}</label><input class="input tnum" type="number" min="0" step="50" id="oval" value="${esc(l.estimated_value ?? '')}" style="max-width:220px"></div>
         </div>
         <div id="olost" hidden><div class="field"><label for="oreason">${esc(t.reason)}</label><select class="select" id="oreason"><option value="">—</option>${Object.entries(L().lostReasons).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join('')}</select></div></div>
@@ -842,31 +1008,48 @@
       </form>
       <div class="modal__f"><button class="linkbtn spacer" type="button" data-close>${esc(fromCall ? t.notCalled : L().common.cancel)}</button><button class="btn btn--primary" type="submit" form="ocf" id="osave" disabled>${esc(t.save)}</button></div>`, { dismissable: false });
 
+    const custom = () => (!isBlocks(st.branch) && $('#ocustom')?.value) || '';
     const validate = () => {
       const c = $('#ocomment').value.trim();
       let ok = !!st.outcome && c.length >= 3;
-      if (st.outcome === 'booked') ok = ok && (!!st.slot || !!($('#ocustom')?.value));
+      if (st.outcome === 'booked') ok = ok && (!!st.slot || !!custom());
       if (st.outcome === 'lost') ok = ok && !!$('#oreason').value;
       if (['no_answer', 'contacted', 'qualified'].includes(st.outcome) && l.status !== 'booked') ok = ok && !!$('#ofu').value;
       $('#osave').disabled = !ok;
     };
-    const loadSlots = async () => {
-      st.slot = null; const box = $('#oslots'); box.innerHTML = `<p class="empty">${esc(L().common.loading)}</p>`;
-      const tz = clinicTz(st.branch); $('#otz').textContent = `(${tz})`;
+    const renderLocs = () => {
+      if (!allowed(st.branch)) st.branch = locs.find(allowed) || st.branch;
+      $('#olocs').innerHTML = locs.map((b) => `<button type="button" data-loc="${b}" aria-pressed="${st.branch === b}"${allowed(b) ? '' : ' disabled'}>${esc(L().clinics[b])}</button>`).join('');
+      $('#olochint').textContent = withKinds && st.kind === 'operation' ? t.opOnly : '';
+      $$('#olocs [data-loc]').forEach((b) => { b.onclick = () => { st.branch = b.dataset.loc; renderLocs(); loadSlots(); }; });
+    };
+    const loadHourSlots = async (box, tz) => {
       const { data, error } = await sb.rpc('crm_availability', { p_branch: st.branch, p_from: st.date, p_days: 1 });
       if (error) { box.innerHTML = `<p class="form-err">${esc(await errText(error))}</p>`; return; }
       st.slots = data || [];
-      if (!st.slots.length) { box.innerHTML = `<p class="empty">${esc(t.closed)}</p>`; validate(); return; }
+      if (!st.slots.length) { box.innerHTML = `<p class="empty">${esc(t.closed)}</p>`; return; }
       const slotMin = (Date.parse(st.slots[0].slot_end) - Date.parse(st.slots[0].slot_start)) / MIN;
       const need = Math.max(1, Math.ceil(st.minutes / slotMin));
       const now = Date.now();
-      const html = st.slots.map((s, i) => {
+      box.innerHTML = st.slots.map((s, i) => {
         const why = slotProblem(st.slots, i, need, now, () => 0);
         return `<button type="button" class="slot" data-slot="${esc(s.slot_start)}" aria-pressed="false"${why ? ' disabled' : ''}><span class="ltr tnum">${tzHM(new Date(s.slot_start), tz)}</span><small>${why ? esc(t[why]) : esc(t.free(s.capacity - s.booked))}</small></button>`;
       }).join('');
-      box.innerHTML = html;
       if (!$$('#oslots .slot:not([disabled])').length) box.insertAdjacentHTML('beforeend', `<p class="empty" style="grid-column:1/-1">${esc(t.noSlots)}</p>`);
       $$('#oslots .slot').forEach((b) => { b.onclick = () => { st.slot = b.dataset.slot; $$('#oslots .slot').forEach((x) => x.setAttribute('aria-pressed', String(x === b))); const cu = $('#ocustom'); if (cu) cu.value = ''; validate(); }; });
+    };
+    const loadSlots = async () => {
+      st.loaded = true; st.slot = null;
+      const blocks = isBlocks(st.branch); const tz = clinicTz(st.branch);
+      $('#ohours').hidden = blocks; $('#odaysf').hidden = !blocks;
+      const cf = $('#ocustomf'); if (cf) cf.hidden = blocks;
+      $('#otz').textContent = `(${tz})`;
+      const box = $('#oslots'); box.innerHTML = `<p class="empty">${esc(L().common.loading)}</p>`;
+      if (blocks) {
+        $('#odays').innerHTML = '';
+        try { st.bslots = await fetchBlockSlots(st.branch, st.kind); } catch (e) { box.innerHTML = `<p class="form-err">${esc(await errText(e))}</p>`; return validate(); }
+        blockPicker(st, { daysEl: $('#odays'), slotsEl: box, tz, onPick: validate });
+      } else await loadHourSlots(box, tz);
       validate();
     };
     $$('[data-outcome]').forEach((b) => {
@@ -877,10 +1060,11 @@
         $('#obooked').hidden = st.outcome !== 'booked';
         $('#olost').hidden = st.outcome !== 'lost';
         $('#ofollow').hidden = !['no_answer', 'contacted', 'qualified'].includes(st.outcome);
-        if (st.outcome === 'booked' && !st.slots.length) loadSlots();
+        if (st.outcome === 'booked' && !st.loaded) { renderLocs(); loadSlots(); }
         validate();
       };
     });
+    $$('[data-kind]').forEach((b) => { b.onclick = () => { st.kind = b.dataset.kind; st.day = null; $$('[data-kind]').forEach((x) => x.setAttribute('aria-pressed', String(x === b))); renderLocs(); loadSlots(); }; });
     $$('[data-preset]').forEach((b) => {
       b.onclick = () => {
         const k = b.dataset.preset; let d;
@@ -893,7 +1077,6 @@
     });
     $('#odate').onchange = (e) => { st.date = e.target.value; loadSlots(); };
     $('#omin').onchange = (e) => { st.minutes = Number(e.target.value); loadSlots(); };
-    const obr = $('#obr'); if (obr) obr.onchange = (e) => { st.branch = e.target.value; loadSlots(); };
     const cu = $('#ocustom'); if (cu) cu.oninput = () => { if (cu.value) { st.slot = null; $$('#oslots .slot').forEach((x) => x.setAttribute('aria-pressed', 'false')); } validate(); };
     ['#ocomment', '#ofu', '#oreason'].forEach((id) => { const el = $(id); if (el) { el.addEventListener('input', validate); el.addEventListener('change', validate); } });
     $('#ocomment').focus();
@@ -904,15 +1087,15 @@
       const params = { p_lead: l.id, p_outcome: st.outcome, p_comment: $('#ocomment').value.trim() };
       if (['no_answer', 'contacted', 'qualified'].includes(st.outcome) && $('#ofu').value) params.p_follow_up = new Date($('#ofu').value).toISOString();
       if (st.outcome === 'booked') {
-        const custom = $('#ocustom')?.value;
-        params.p_appt_start = custom ? zoned(st.date, custom, clinicTz(st.branch)).toISOString() : st.slot;
-        params.p_appt_minutes = st.minutes;
-        if (needBranch) params.p_branch = st.branch;
+        const cust = custom();
+        params.p_appt_start = cust ? zoned(st.date, cust, clinicTz(st.branch)).toISOString() : st.slot;
+        params.p_branch = st.branch;
+        if (isBlocks(st.branch)) params.p_kind = st.kind; else params.p_appt_minutes = st.minutes;
         const v = $('#oval').value; if (v !== '') params.p_value = Number(v);
       }
       if (st.outcome === 'lost') params.p_lost_reason = $('#oreason').value;
       const { error } = await sb.rpc('crm_log_contact', params);
-      if (error) { $('#oerr').textContent = await errText(error); btn.disabled = false; btn.textContent = t.save; if (/SLOT_FULL/.test(error.message)) loadSlots(); return; }
+      if (error) { $('#oerr').textContent = await errText(error); btn.disabled = false; btn.textContent = t.save; if (/SLOT_FULL|NO_SLOT/.test(error.message)) loadSlots(); return; }
       closeModal(); toast(t.done);
       await refresh({ quiet: true }); await loadLeadDetail(); renderDrawer();
     };
@@ -924,12 +1107,13 @@
     const l = S.leads.find((x) => x.id === a.lead_id); const t = L().apptModal; const tz = clinicTz(a.branch);
     const closed = ['completed', 'cancelled', 'no_show'].includes(a.status);
     const actions = isDoctor() || a.status === 'completed' ? [] : closed ? ['reschedule'] : ['confirm', 'complete', 'no_show', 'reschedule', 'cancel'].filter((x) => !(x === 'confirm' && a.status === 'confirmed'));
-    const st = { action: null, date: tzYMD(new Date(a.starts_at), tz), minutes: Math.round((Date.parse(a.ends_at) - Date.parse(a.starts_at)) / MIN), slot: null };
-    openModal(`<div class="modal__h"><div><h2>${esc(t.title)} — ${esc(l?.name || '—')}</h2><p>${esc(L().clinics[a.branch])} · ${esc(fmtLongDay(st.date))} · <span class="ltr">${tzHM(new Date(a.starts_at), tz)}–${tzHM(new Date(a.ends_at), tz)}</span></p></div></div>
+    const st = { action: null, date: tzYMD(new Date(a.starts_at), tz), minutes: Math.round((Date.parse(a.ends_at) - Date.parse(a.starts_at)) / MIN), slot: null, bslots: [], day: null };
+    const blk = !!a.kind && isBlocks(a.branch);   // booked into the doctor's schedule: reschedule picks another published slot
+    openModal(`<div class="modal__h"><div><h2>${esc(t.title)} — ${esc(l?.name || '—')}</h2><p>${a.kind ? esc(L().kinds[a.kind]) + ' · ' : ''}${esc(L().clinics[a.branch])} · ${esc(fmtLongDay(st.date))} · <span class="ltr">${tzHM(new Date(a.starts_at), tz)}–${tzHM(new Date(a.ends_at), tz)}</span></p></div></div>
       <form class="modal__b" id="apf" novalidate>
         <div class="dl" style="margin-bottom:14px"><div><div class="k">${esc(t.status)}</div><div class="v">${apptPill(a.status)}</div></div><div><div class="k">${esc(L().lead.service)}</div><div class="v">${esc(svcName(a.service || l?.service))}</div></div></div>
         ${actions.length ? `<div class="field"><span class="k">${esc(t.action)}</span><div class="seg">${actions.map((x) => `<button type="button" data-act="${x}" aria-pressed="false" style="--c:${x === 'cancel' || x === 'no_show' ? 'var(--bad)' : x === 'reschedule' ? 'var(--s-new)' : 'var(--s-booked)'}">${esc(L().apptActions[x])}</button>`).join('')}</div></div>
-        <div id="aresched" hidden><div class="row2"><div class="field"><label for="adate">${esc(t.newDate)}</label><input class="input" type="date" id="adate" value="${st.date}" min="${tzYMD(new Date(), tz)}"></div><div class="field"><label for="amin">${esc(L().outcome.duration)}</label><select class="select" id="amin">${DURATIONS.map((m) => `<option value="${m}"${st.minutes === m ? ' selected' : ''}>${esc(L().outcome.mins[m])}</option>`).join('')}</select></div></div><div class="slots" id="aslots"></div></div>
+        <div id="aresched" hidden>${blk ? `<div class="field"><span class="k">${esc(L().outcome.day)}</span><div class="days" id="adays"></div></div><div class="slots" id="aslots"></div></div>` : `<div class="row2"><div class="field"><label for="adate">${esc(t.newDate)}</label><input class="input" type="date" id="adate" value="${st.date}" min="${tzYMD(new Date(), tz)}"></div><div class="field"><label for="amin">${esc(L().outcome.duration)}</label><select class="select" id="amin">${DURATIONS.map((m) => `<option value="${m}"${st.minutes === m ? ' selected' : ''}>${esc(L().outcome.mins[m])}</option>`).join('')}</select></div></div><div class="slots" id="aslots"></div></div>`}
         <div id="arev" hidden><div class="row2"><div class="field"><label for="arevv">${esc(t.revenue)}</label><input class="input tnum" type="number" min="0" id="arevv"></div><div class="field"><label for="acur">${esc(t.currency)}</label><select class="select" id="acur">${['EGP', 'EUR', 'USD', 'TRY', 'GBP'].map((k) => `<option>${k}</option>`).join('')}</select></div></div></div>
         <div class="field"><label for="acom">${esc(t.comment)}</label><textarea class="textarea" id="acom" maxlength="4000"></textarea></div>
         <p class="form-err" id="aerr" role="alert"></p>` : ''}
@@ -940,6 +1124,12 @@
     const validate = () => { $('#asave').disabled = !(st.action && $('#acom').value.trim().length >= 3 && (st.action !== 'reschedule' || st.slot)); };
     const loadSlots = async () => {
       st.slot = null; const box = $('#aslots'); box.innerHTML = `<p class="empty">${esc(L().common.loading)}</p>`;
+      if (blk) {
+        try { st.bslots = await fetchBlockSlots(a.branch, a.kind); } catch (e) { box.innerHTML = `<p class="form-err">${esc(await errText(e))}</p>`; return validate(); }
+        const active = ['scheduled', 'confirmed'].includes(a.status);
+        blockPicker(st, { daysEl: $('#adays'), slotsEl: box, tz, mine: (s) => (active && s.block_id === a.block_id && Date.parse(s.slot_start) === Date.parse(a.starts_at) ? 1 : 0), onPick: validate });
+        return validate();
+      }
       const { data, error } = await sb.rpc('crm_availability', { p_branch: a.branch, p_from: st.date, p_days: 1 });
       if (error) { box.innerHTML = `<p class="form-err">${esc(await errText(error))}</p>`; return; }
       const slots = data || [];
@@ -955,14 +1145,16 @@
       validate();
     };
     $$('[data-act]').forEach((b) => { b.onclick = () => { st.action = b.dataset.act; $$('[data-act]').forEach((x) => x.setAttribute('aria-pressed', String(x === b))); $('#aresched').hidden = st.action !== 'reschedule'; $('#arev').hidden = st.action !== 'complete'; if (st.action === 'reschedule') loadSlots(); validate(); }; });
-    $('#adate').onchange = (e) => { st.date = e.target.value; loadSlots(); };
-    $('#amin').onchange = (e) => { st.minutes = Number(e.target.value); loadSlots(); };
+    if (!blk) {
+      $('#adate').onchange = (e) => { st.date = e.target.value; loadSlots(); };
+      $('#amin').onchange = (e) => { st.minutes = Number(e.target.value); loadSlots(); };
+    }
     $('#acom').addEventListener('input', validate);
     $('#apf').onsubmit = async (e) => {
       e.preventDefault(); if ($('#asave').disabled) return;
       $('#asave').disabled = true;
       const p = { p_id: a.id, p_action: st.action, p_comment: $('#acom').value.trim() };
-      if (st.action === 'reschedule') { p.p_start = st.slot; p.p_minutes = st.minutes; }
+      if (st.action === 'reschedule') { p.p_start = st.slot; if (!blk) p.p_minutes = st.minutes; }
       if (st.action === 'complete' && $('#arevv').value !== '') { p.p_revenue = Number($('#arevv').value); p.p_currency = $('#acur').value; }
       const { error } = await sb.rpc('crm_appointment_update', p);
       if (error) { $('#aerr').textContent = await errText(error); $('#asave').disabled = false; return; }
@@ -1184,7 +1376,7 @@
   }
 
   // ---------------------------------------------------------------- import old leads (Excel / CSV)
-  const canImport = () => !!S.me && (isAdmin() || (S.me.role === 'coordinator' && BRANCHES.includes(S.me.branch)));
+  const canImport = () => !!S.me && (isAdmin() || (S.me.role === 'coordinator' && GROUPS.includes(S.me.branch)));
   const IMP_FIELDS = ['name', 'phone', 'email', 'service', 'status', 'created', 'notes', 'country'];
   const IMP_MAX = 5000, IMP_CHUNK = 500;
   const arNorm = (s) => String(s ?? '').replace(/[٠-٩]/g, (d) => d.charCodeAt(0) - 1632).replace(/[۰-۹]/g, (d) => d.charCodeAt(0) - 1776);
@@ -1280,7 +1472,7 @@
 
   async function openImport() {
     const t = L().importView;
-    const st = { branch: isAdmin() ? (S.f.clinic !== 'all' && BRANCHES.includes(S.f.clinic) ? S.f.clinic : 'rehab') : S.me.branch, def: 'new', file: null, headers: [], data: [], map: {}, rows: [], res: null };
+    const st = { branch: isAdmin() ? (S.f.clinic !== 'all' && GROUPS.includes(S.f.clinic) ? S.f.clinic : 'egypt') : S.me.branch, def: 'new', file: null, headers: [], data: [], map: {}, rows: [], res: null };
     const { data: hist } = await sb.from('lead_imports').select('*').order('created_at', { ascending: false }).limit(8);
     openModal(`<div class="modal__h"><div><h2>${esc(t.title)}</h2><p>${esc(t.sub)}</p></div></div><div class="modal__b" id="impb"></div><div class="modal__f" id="impf"></div>`, { dismissable: false });
     $('.modal').classList.add('modal--wide');
@@ -1288,7 +1480,7 @@
 
     const step1 = () => {
       $('#impb').innerHTML = `
-        <div class="row2"><div class="field"><label for="ibr">${esc(t.branch)}</label><select class="select" id="ibr"${isAdmin() ? '' : ' disabled'}>${BRANCHES.map((b) => `<option value="${b}"${st.branch === b ? ' selected' : ''}>${esc(L().clinics[b])}</option>`).join('')}</select><span class="hint">${esc(t.branchHint)}</span></div>
+        <div class="row2"><div class="field"><label for="ibr">${esc(t.branch)}</label><select class="select" id="ibr"${isAdmin() ? '' : ' disabled'}>${GROUPS.map((b) => `<option value="${b}"${st.branch === b ? ' selected' : ''}>${esc(L().clinics[b])}</option>`).join('')}</select><span class="hint">${esc(t.branchHint)}</span></div>
           <div class="field"><label for="idef">${esc(t.defStage)}</label><select class="select" id="idef">${['new', 'contacted', 'qualified', 'booked', 'lost'].map((s) => `<option value="${s}"${st.def === s ? ' selected' : ''}>${esc(L().stages[s])}</option>`).join('')}</select><span class="hint">${esc(t.defStageHint)}</span></div></div>
         <div class="field"><label for="ifile">${esc(t.file)}</label><input class="input" type="file" id="ifile" accept=".xlsx,.xlsm,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv"><span class="hint">${esc(t.fileHint)}</span></div>
         <p class="muted"><button class="linkbtn" type="button" id="itpl">⤓ ${esc(t.template)}</button> — ${esc(t.templateHint)}</p>

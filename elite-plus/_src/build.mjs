@@ -964,13 +964,11 @@ function assessmentPage(lang) {
     responseHours: cfg.promise.responseHours,
     privacyUrl: href(lang, 'privacy/'), kvkkUrl: href(lang, 'kvkk/'),
     wa: C.whatsapp ? `https://wa.me/${C.whatsapp}?text=${encodeURIComponent(fmtT(L.wa.prefill, { page: A.title }))}` : '#todo-whatsapp',
-    // Branch choices: a clinic with coded locations (Egypt: Al Rehab / Masaken Sheraton) offers each location; the code is
-    // what the CRM routes on. Türkiye stays a single choice.
-    branches: BRANCHES.flatMap((b) => {
+    // Branch choice is the country only (Egypt / Türkiye): one sales team per country; the Egypt team books the
+    // consultation or operation at Al Rehab or Masaken Sheraton from the doctor's schedule.
+    branches: BRANCHES.map((b) => {
       const wa = b.whatsapp ? `https://wa.me/${b.whatsapp}?text=${encodeURIComponent(fmtT(L.wa.prefill, { page: A.title }))}` : null;
-      const coded = (b.locations ?? []).filter((loc) => loc.code);
-      if (!coded.length) return [{ slug: b.slug, name: bCountry(b, lang), city: bCity(b, lang), flag: FLAG[b.countryCode] ?? '', wa }];
-      return coded.map((loc) => ({ slug: loc.code, name: `${bCountry(b, lang)} — ${loc.label?.[lang] ?? loc.name}`, city: loc.area?.[lang] ?? bCity(b, lang), flag: FLAG[b.countryCode] ?? '', wa }));
+      return { slug: b.slug, name: bCountry(b, lang), city: bCity(b, lang), flag: FLAG[b.countryCode] ?? '', wa };
     }),
     stage: { ...L.stage, male: { label: L.stage.male, images: [1, 2, 3, 4, 5, 6, 7].map((n) => ({ id: `norwood-${n}`, n, src: asset(`img/stages/norwood-${n}.svg`) })) }, female: { label: L.stage.female, images: [1, 2, 3].map((n) => ({ id: `ludwig-${n}`, n, src: asset(`img/stages/ludwig-${n}.svg`) })) } },
     // Scalp hair-loss stage only makes sense for scalp treatments (not beard, eyebrows, moustache or scars).

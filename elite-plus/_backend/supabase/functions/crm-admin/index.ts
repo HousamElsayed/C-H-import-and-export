@@ -44,7 +44,7 @@ function cleanStaff(input: Record<string, unknown>) {
   }
   if ('branch' in input) {
     const b = input.branch === '' || input.branch == null ? null : String(input.branch);
-    if (b !== null && !['rehab', 'sheraton', 'turkey'].includes(b)) throw new Error('BAD_BRANCH');
+    if (b !== null && !['egypt', 'turkey'].includes(b)) throw new Error('BAD_BRANCH');
     out.branch = b;
   }
   if ('phone' in input) {
