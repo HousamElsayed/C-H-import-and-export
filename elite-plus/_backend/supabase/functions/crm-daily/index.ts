@@ -1,6 +1,7 @@
 // Supabase Edge Function: POST /functions/v1/crm-daily
 //   {action:'daily', branch?, day?}  → today's (or day's) reservations per clinic, sent to the admin Telegram chat(s)
 //   {action:'sla'}                   → alert for new requests with no response after SLA_MINUTES (default 60)
+//   {action:'tg_chats'} / {action:'tg_test', chats:[…]} → setup helpers (cron secret only)
 // Called by pg_cron (header x-cron-secret = Vault secret 'crm_cron_secret') or by an active admin from the CRM ("send now").
 // Privacy: messages carry first name + initial, service and time only — never phone numbers or health answers.
 // Env: TELEGRAM_BOT_TOKEN, TELEGRAM_ADMIN_CHAT_ID (comma-separated), ROUTING_JSON / TELEGRAM_CHAT_ID (SLA alerts
@@ -146,6 +147,30 @@ Deno.serve(async (req) => {
     if (body.action === 'sla') {
       if (!fromCron) return json(h, 403, { error: 'CRON_ONLY' });
       return json(h, 200, await sla());
+    }
+    // Setup helpers (cron secret only): list chats the bot has seen, and send a test line to given chats.
+    if (body.action === 'tg_chats' || body.action === 'tg_test') {
+      if (!fromCron) return json(h, 403, { error: 'CRON_ONLY' });
+      const tok = env('TELEGRAM_BOT_TOKEN');
+      if (!tok) return json(h, 200, { telegram: false });
+      if (body.action === 'tg_chats') {
+        const r = await fetch(`https://api.telegram.org/bot${tok}/getUpdates?allowed_updates=%5B%22message%22%2C%22my_chat_member%22%5D`);
+        const j = await r.json();
+        const me = await (await fetch(`https://api.telegram.org/bot${tok}/getMe`)).json();
+        const chats = new Map<string, unknown>();
+        for (const u of j.result ?? []) {
+          const c = u.message?.chat ?? u.my_chat_member?.chat;
+          if (c) chats.set(String(c.id), { id: c.id, type: c.type, title: c.title ?? null });
+        }
+        return json(h, 200, { bot: me.result?.username ?? null, ok: j.ok, chats: [...chats.values()] });
+      }
+      const ids = Array.isArray(body.chats) ? body.chats.map(String).filter((x) => /^-?\d{5,20}$/.test(x)) : [];
+      const res: Record<string, unknown> = {};
+      for (const id of ids) {
+        const r = await fetch(`https://api.telegram.org/bot${tok}/sendMessage`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ chat_id: id, text: String(body.text ?? '✅ Elite+ CRM — test').slice(0, 300) }) });
+        res[id] = (await r.json()).ok === true;
+      }
+      return json(h, 200, { sent: res });
     }
     const branch = ['rehab', 'sheraton', 'turkey'].includes(String(body.branch)) ? String(body.branch) : undefined;
     const day = /^\d{4}-\d{2}-\d{2}$/.test(String(body.day ?? '')) ? String(body.day) : undefined;
