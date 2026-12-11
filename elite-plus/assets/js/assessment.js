@@ -36,7 +36,10 @@
   const dialOf = (c) => countries.find((x) => x.c === c)?.dial || '';
 
   // ---------- state ----------
+  // One clinic offered (site.json assessmentBranches): its choice is made for the visitor and the question is skipped.
+  const ONLY_BRANCH = D.branches.length === 1 ? D.branches[0].slug : null;
   const presetBranch = () => {
+    if (ONLY_BRANCH) return ONLY_BRANCH;
     const q = new URLSearchParams(location.search).get('branch');
     let saved = null; try { saved = JSON.parse(localStorage.getItem('elite_branch')); } catch { /* ignore */ }
     return [q, saved].find((b) => D.branches.some((x) => x.slug === b)) || undefined;
@@ -48,11 +51,12 @@
   let resumeNotice = false;
   const prev = load();
   if (prev && prev.leadId && Date.now() - (prev.savedAt || 0) < 30 * 864e5 && !prev.done) { state = prev; resumeNotice = state.step > 0; }
+  if (ONLY_BRANCH) state.a.branch = ONLY_BRANCH;
 
   // ---------- steps ----------
   const svcById = (slug) => D.services.find((s) => s.slug === slug);
   const steps = [
-    { id: 'branch', valid: (a) => !!a.branch },
+    { id: 'branch', skip: () => !!ONLY_BRANCH, valid: (a) => !!a.branch },
     { id: 'category', valid: (a) => !!a.category },
     { id: 'service', skip: (a) => a.category === 'unsure', valid: (a) => !!a.service },
     { id: 'goal', valid: (a) => { const q = customQs(a); return q ? q.every((x) => a['q_' + x.id]) : !!a.goal; } },

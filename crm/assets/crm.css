@@ -374,3 +374,7 @@ button.blk:hover { background: color-mix(in srgb, var(--c) 14%, #fff); }
 
 .auth__link { font: inherit; display: block; margin: 12px auto 0; background: none; border: 0; color: var(--navy); font-weight: 700; text-decoration: underline; cursor: pointer; }
 .auth__ok { background: color-mix(in srgb, var(--good) 12%, transparent); color: var(--good); border-radius: 10px; padding: 12px 14px; margin: 0 0 14px; font-weight: 600; line-height: 1.5; }
+.seg--sm { grid-template-columns: repeat(auto-fit, minmax(104px, 1fr)); }
+.seg--sm button { padding: 8px 10px; font-size: .9rem; justify-content: center; }
+.fb .li .t { white-space: pre-wrap; overflow: visible; text-overflow: clip; }
+.fb .li.is-done { opacity: .55; }

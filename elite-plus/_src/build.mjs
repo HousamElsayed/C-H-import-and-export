@@ -966,7 +966,8 @@ function assessmentPage(lang) {
     wa: C.whatsapp ? `https://wa.me/${C.whatsapp}?text=${encodeURIComponent(fmtT(L.wa.prefill, { page: A.title }))}` : '#todo-whatsapp',
     // Branch choice is the country only (Egypt / Türkiye): one sales team per country; the Egypt team books the
     // consultation or operation at Al Rehab or Masaken Sheraton from the doctor's schedule.
-    branches: BRANCHES.map((b) => {
+    // site.json assessmentBranches limits the clinics offered (e.g. ["egypt"] while Türkiye is not launched yet).
+    branches: BRANCHES.filter((b) => !SITE.assessmentBranches?.length || SITE.assessmentBranches.includes(b.slug)).map((b) => {
       const wa = b.whatsapp ? `https://wa.me/${b.whatsapp}?text=${encodeURIComponent(fmtT(L.wa.prefill, { page: A.title }))}` : null;
       return { slug: b.slug, name: bCountry(b, lang), city: bCity(b, lang), flag: FLAG[b.countryCode] ?? '', wa };
     }),

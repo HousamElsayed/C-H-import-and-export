@@ -2,11 +2,13 @@
 //   {action:'daily', branch?, day?}  → today's (or day's) reservations per clinic, sent to the admin Telegram chat(s)
 //   {action:'sla'}                   → alert for new requests with no response after SLA_MINUTES (default 60)
 //   {action:'tg_chats'} / {action:'tg_test', chats:[…]} → setup helpers (cron secret only)
+//   {action:'feedback', body, page}  → a staff member's problem report: stored in crm_feedback and sent to the admin chat(s)
 // Called by pg_cron (header x-cron-secret = Vault secret 'crm_cron_secret') or by an active admin from the CRM ("send now").
 // Privacy: messages carry first name + initial, service and time only — never phone numbers or health answers.
 // Env: TELEGRAM_BOT_TOKEN, TELEGRAM_ADMIN_CHAT_ID (comma-separated), ROUTING_JSON / TELEGRAM_CHAT_ID (SLA alerts
-// per clinic, same format as the leads function), CRM_TG_LANG ('ar' | 'en', default 'ar'), SLA_MINUTES.
-// Deploy with verify_jwt = false (cron secret or admin session checked below).
+// per clinic, same format as the leads function), CRM_TG_LANG ('ar' | 'en', default 'ar'), SLA_MINUTES,
+// DAILY_BRANCHES (comma-separated clinics in the automatic daily schedule; default: all).
+// Deploy with verify_jwt = false (cron secret or staff session checked below).
 import { createClient } from 'jsr:@supabase/supabase-js@2';
 
 const env = (k: string) => Deno.env.get(k) ?? '';
@@ -14,6 +16,7 @@ const db = createClient(env('SUPABASE_URL'), env('SUPABASE_SERVICE_ROLE_KEY'), {
 const ORIGINS = (env('CRM_ALLOWED_ORIGINS') || env('ALLOWED_ORIGINS')).split(',').map((s) => s.trim()).filter(Boolean);
 const LANG = env('CRM_TG_LANG') === 'en' ? 'en' : 'ar';
 const SLA_MIN = Math.max(15, Number(env('SLA_MINUTES')) || 60);
+const DAILY = env('DAILY_BRANCHES').split(',').map((s) => s.trim()).filter(Boolean);
 
 const T = {
   ar: {
@@ -71,13 +74,14 @@ function branchChat(branch: string) {
 }
 
 async function daily(onlyBranch?: string, day?: string) {
-  const { data: clinics } = await db.from('clinics').select('branch, timezone').order('sort_order');
+  const { data: clinics } = await db.from('clinics').select('branch, timezone, active').order('sort_order');
   const now = new Date();
   const from = new Date(now.getTime() - 40 * 3600e3).toISOString();
   const to = new Date(now.getTime() + 40 * 3600e3 + (day ? 400 * 86400e3 : 0)).toISOString();
   const messages: { branch: string; text: string; count: number }[] = [];
   for (const c of clinics ?? []) {
     if (onlyBranch && c.branch !== onlyBranch) continue;
+    if (!onlyBranch && (c.active === false || (DAILY.length && !DAILY.includes(c.branch)))) continue;
     const target = day ?? localDate(now, c.timezone);
     const { data: appts, error } = await db.from('appointments')
       .select('starts_at, ends_at, status, service, leads(name, service)')
@@ -131,19 +135,35 @@ Deno.serve(async (req) => {
   const presented = req.headers.get('x-cron-secret') ?? '';
   const fromCron = presented.length >= 24 &&
     (await db.rpc('crm_secret_ok', { p_name: 'crm_cron_secret', p_value: presented })).data === true;
+  let body: Record<string, unknown> = {};
+  try { body = await req.json(); } catch { /* empty body is fine */ }
+  let staff: { user_id: string; role: string; full_name: string | null; email: string | null } | null = null;
   if (!fromCron) {
     const origin = req.headers.get('origin');
     if (origin && !ORIGINS.includes(origin)) return json(h, 403, { error: 'ORIGIN' });
     const token = (req.headers.get('authorization') ?? '').replace(/^Bearer\s+/i, '');
     const { data } = token ? await db.auth.getUser(token) : { data: { user: null } };
     if (!data.user) return json(h, 401, { error: 'UNAUTHENTICATED' });
-    const { data: me } = await db.from('staff').select('role, active').eq('user_id', data.user.id).maybeSingle();
-    if (!me?.active || me.role !== 'admin') return json(h, 403, { error: 'FORBIDDEN' });
+    const { data: me } = await db.from('staff').select('user_id, role, active, full_name, email').eq('user_id', data.user.id).maybeSingle();
+    // Any active staff member may report a problem; everything else is admin-only.
+    if (!me?.active || (me.role !== 'admin' && body.action !== 'feedback')) return json(h, 403, { error: 'FORBIDDEN' });
+    staff = me;
   }
 
-  let body: Record<string, unknown> = {};
-  try { body = await req.json(); } catch { /* empty body is fine */ }
   try {
+    if (body.action === 'feedback') {
+      if (!staff) return json(h, 403, { error: 'STAFF_ONLY' });
+      const text = String(body.body ?? '').trim().slice(0, 2000);
+      if (text.length < 3) return json(h, 400, { error: 'COMMENT_REQUIRED' });
+      const page = String(body.page ?? '').replace(/[^a-z_-]/gi, '').slice(0, 60) || null;
+      const name = staff.full_name || staff.email || '—';
+      const { error } = await db.from('crm_feedback').insert({ author: staff.user_id, author_name: name, role: staff.role, page, body: text });
+      if (error) return json(h, 500, { error: 'FAILED' });
+      const role = ({ admin: LANG === 'ar' ? 'مدير' : 'admin', coordinator: LANG === 'ar' ? 'مبيعات' : 'sales', doctor: LANG === 'ar' ? 'طبيب' : 'doctor' } as Record<string, string>)[staff.role] ?? staff.role;
+      const head = LANG === 'ar' ? `🛠 بلاغ مشكلة في الـCRM — ${name} (${role})` : `🛠 CRM problem report — ${name} (${role})`;
+      const sent = await telegram(adminChats(), `${head}${page ? ` · ${page}` : ''}\n\n${text}`).catch(() => false);
+      return json(h, 200, { ok: true, sent });
+    }
     if (body.action === 'sla') {
       if (!fromCron) return json(h, 403, { error: 'CRON_ONLY' });
       return json(h, 200, await sla());

@@ -54,7 +54,10 @@
   const svcName = (s) => (s ? L().services[s] || s.replace(/-/g, ' ') : '—');
   const isBlocks = (b) => S.clinics.find((c) => c.branch === b)?.scheduling === 'blocks';
   // Clinic locations this user works with (admin / no branch: all; otherwise the locations of their group).
-  const myLocations = () => S.clinics.map((c) => c.branch).filter((b) => isAdmin() || !S.me?.branch || groupOf(b) === S.me.branch);
+  // Clinics switched off in the database (clinics.active = false, e.g. Türkiye before its launch) are hidden everywhere.
+  const liveClinics = () => S.clinics.filter((c) => c.active !== false);
+  const liveGroups = () => GROUPS.filter((g) => !S.clinics.length || liveClinics().some((c) => groupOf(c.branch) === g));
+  const myLocations = () => liveClinics().map((c) => c.branch).filter((b) => isAdmin() || !S.me?.branch || groupOf(b) === S.me.branch);
   const schedLocations = () => myLocations().filter(isBlocks);
   const canEditSchedule = () => isAdmin() || isDoctor();
   const saturdayOf = (ymd) => addDays(ymd, -((dow(ymd) + 1) % 7));
@@ -279,9 +282,10 @@
       sb.from('lead_photos').select('*').order('taken_on', { ascending: false }),
       sb.from('appointments').select('id,lead_id,branch,starts_at').eq('status', 'completed').gte('starts_at', new Date(Date.now() - 800 * DAY).toISOString()),
       sb.from('availability_blocks').select('*').gte('ends_at', since).order('starts_at'),
+      isAdmin() ? sb.from('crm_feedback').select('*').order('created_at', { ascending: false }).limit(200) : Promise.resolve({ data: [] }),
     ]);
     const err = res.find((r) => r.error); if (err) throw err.error;
-    [S.staff, S.leads, S.appts, S.clinics, S.hours, S.closures, S.campaigns, S.report, S.lphotos, S.treated, S.blocks] = res.map((r) => r.data || []);
+    [S.staff, S.leads, S.appts, S.clinics, S.hours, S.closures, S.campaigns, S.report, S.lphotos, S.treated, S.blocks, S.feedback] = res.map((r) => r.data || []);
     if (!S.cal.branch || !myLocations().includes(S.cal.branch)) S.cal.branch = myLocations()[0] || 'turkey';
     S.loaded = true;
   }
@@ -315,7 +319,7 @@
           <button class="hdr__lang" id="lang" title="${esc(t.otherName)}" aria-label="${esc(t.otherName)}">${esc(t.other)}</button>
           <div class="user"><button class="user__btn" id="userBtn" aria-expanded="false"><span class="avatar">${esc(initials(S.me.full_name || S.me.email))}</span><span class="nm">${esc((S.me.full_name || S.me.email).split(' ')[0])}</span></button>
             <div class="user__menu" id="userMenu" hidden><div class="who"><b>${esc(S.me.full_name || '')}</b><span class="muted">${esc(t.roles[S.me.role])} · ${esc(S.me.branch ? t.clinicShort[S.me.branch] : t.common.allClinics)}</span></div>
-              <button id="chpw">${esc(t.pw.change)}</button><button id="logout">${esc(t.login.logout)}</button></div></div>
+              <button id="report">🛠 ${esc(t.report.menu)}</button><button id="chpw">${esc(t.pw.change)}</button><button id="logout">${esc(t.login.logout)}</button></div></div>
         </div></div></header>
       <main class="main" id="main"></main>`;
     $$('.tab').forEach((b) => { b.onclick = () => { S.view = b.dataset.view; $$('.tab').forEach((x) => (x === b ? x.setAttribute('aria-current', 'page') : x.removeAttribute('aria-current'))); renderView(); window.scrollTo(0, 0); }; });
@@ -325,6 +329,7 @@
     document.addEventListener('click', () => { um.hidden = true; ub.setAttribute('aria-expanded', 'false'); });
     $('#logout').onclick = () => sb.auth.signOut();
     $('#chpw').onclick = () => renderPassword(false);
+    $('#report').onclick = () => openReport();
     updateBadges();
   }
   function updateBadges() {
@@ -349,7 +354,7 @@
     const owners = S.staff.filter((s) => s.active);
     return `<div class="toolbar no-print">
       <input class="input search" id="fq" type="search" placeholder="${esc(t.common.search)}" value="${esc(S.f.q)}" aria-label="${esc(t.common.search)}">
-      ${multiClinic() ? `<select class="select" id="fclinic" aria-label="${esc(t.lead.clinic)}"><option value="all">${esc(t.common.allClinics)}</option>${LEAD_BRANCHES.map((b) => `<option value="${b}"${S.f.clinic === b ? ' selected' : ''}>${esc(t.clinicShort[b])}</option>`).join('')}</select>` : ''}
+      ${multiClinic() ? `<select class="select" id="fclinic" aria-label="${esc(t.lead.clinic)}"><option value="all">${esc(t.common.allClinics)}</option>${[...liveGroups(), 'unsure'].map((b) => `<option value="${b}"${S.f.clinic === b ? ' selected' : ''}>${esc(t.clinicShort[b])}</option>`).join('')}</select>` : ''}
       ${stage ? `<select class="select" id="fstage" aria-label="${esc(t.requestsView.colStage)}"><option value="all">${esc(t.common.all)}</option>${STAGES.map((s) => `<option value="${s}"${S.f.stage === s ? ' selected' : ''}>${esc(t.stages[s])}</option>`).join('')}</select>` : ''}
       ${owner ? `<select class="select" id="fowner" aria-label="${esc(t.lead.owner)}"><option value="all">${esc(t.lead.owner)}: ${esc(t.common.all)}</option><option value="none"${S.f.owner === 'none' ? ' selected' : ''}>${esc(t.common.unassigned)}</option>${owners.map((s) => `<option value="${s.user_id}"${S.f.owner === s.user_id ? ' selected' : ''}>${esc(s.full_name || s.email || '—')}${s.user_id === S.me.user_id ? ` (${esc(t.common.you)})` : ''}</option>`).join('')}</select>` : ''}
       ${incomplete ? `<label class="chk"><input type="checkbox" id="finc"${S.f.incomplete ? ' checked' : ''}> ${esc(t.common.showIncomplete)}</label>` : ''}
@@ -371,7 +376,10 @@
   // ---------------------------------------------------------------- overview
   VIEWS.overview = () => {
     const t = L().overview;
-    return { title: t.title, sub: t.sub, tools: multiClinic() ? toolsHTML({ owner: false }) : '', body: () => {
+    return { title: t.title, sub: t.sub, tools: multiClinic() ? toolsHTML({ owner: false }) : '',
+      actions: canAdd() ? `<button class="btn btn--primary btn--sm" id="addBtn2">+ ${esc(L().addLead.button)}</button>` : '',
+      bind: () => { const a = $('#addBtn2'); if (a) a.onclick = () => openAddLead(); },
+      body: () => {
       const all = visibleLeads({ includeIncomplete: false });
       const today0 = startOfLocalDay().getTime(), month0 = new Date(new Date().getFullYear(), new Date().getMonth(), 1).getTime();
       const waiting = all.filter((l) => slaInfo(l)).sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at));
@@ -424,8 +432,8 @@
   VIEWS.clients = () => {
     const t = L().clientsView;
     return { title: t.title, sub: t.sub, tools: toolsHTML({ incomplete: true }),
-      actions: canImport() ? `<button class="btn btn--navy btn--sm" id="impBtn">⇪ ${esc(L().importView.button)}</button>` : '',
-      bind: () => { const b = $('#impBtn'); if (b) b.onclick = () => openImport(); },
+      actions: `${canAdd() ? `<button class="btn btn--primary btn--sm" id="addBtn">+ ${esc(L().addLead.button)}</button>` : ''}${canImport() ? `<button class="btn btn--navy btn--sm" id="impBtn">⇪ ${esc(L().importView.button)}</button>` : ''}`,
+      bind: () => { const b = $('#impBtn'); if (b) b.onclick = () => openImport(); const a = $('#addBtn'); if (a) a.onclick = () => openAddLead(); },
       body: () => {
       const leads = visibleLeads();
       const cols = (S.f.incomplete ? ['partial', ...BOARD] : BOARD);
@@ -684,7 +692,7 @@
       <form class="modal__b" id="campf" novalidate>
         <div class="field"><label for="cn">${esc(t.name)}</label><input class="input" id="cn" value="${esc(v.name)}" maxlength="120" required></div>
         <div class="row2"><div class="field"><label for="cch">${esc(t.channel)}</label><select class="select" id="cch">${Object.keys(L().channels).map((k) => `<option value="${k}"${v.channel === k ? ' selected' : ''}>${esc(L().channels[k])}</option>`).join('')}</select></div>
-          <div class="field"><label for="cbr">${esc(L().lead.clinic)}</label><select class="select" id="cbr"><option value="">${esc(L().common.allClinics)}</option>${GROUPS.map((b) => `<option value="${b}"${groupOf(v.branch) === b ? ' selected' : ''}>${esc(L().clinicShort[b])}</option>`).join('')}</select></div></div>
+          <div class="field"><label for="cbr">${esc(L().lead.clinic)}</label><select class="select" id="cbr"><option value="">${esc(L().common.allClinics)}</option>${liveGroups().map((b) => `<option value="${b}"${groupOf(v.branch) === b ? ' selected' : ''}>${esc(L().clinicShort[b])}</option>`).join('')}</select></div></div>
         <div class="field"><label for="ccode">${esc(t.code)}</label><input class="input ltr" id="ccode" dir="ltr" value="${esc(v.utm_campaign || '')}" pattern="[A-Za-z0-9._-]{1,80}"><span class="hint">${esc(t.codeHint)}</span></div>
         <div class="row2"><div class="field"><label for="cs">${esc(t.start)}</label><input class="input" id="cs" type="date" value="${esc(v.starts_on || '')}"></div><div class="field"><label for="ce">${esc(t.end)}</label><input class="input" id="ce" type="date" value="${esc(v.ends_on || '')}"></div></div>
         <div class="row2"><div class="field"><label for="csp">${esc(t.spend)}</label><input class="input tnum" id="csp" type="number" min="0" step="1" value="${esc(v.spend)}"></div><div class="field"><label for="ccur">${esc(t.currency)}</label><select class="select" id="ccur">${['EGP', 'EUR', 'USD', 'TRY', 'GBP', 'SAR', 'AED'].map((k) => `<option${v.currency === k ? ' selected' : ''}>${k}</option>`).join('')}</select></div></div>
@@ -738,14 +746,14 @@
         <div class="field"><label for="sn">${esc(t.name)}</label><input class="input" id="sn" value="${esc(s?.full_name || '')}" maxlength="80"></div>
         <div class="field"><label for="se">${esc(t.email)}</label><input class="input ltr" id="se" type="email" dir="ltr" autocomplete="off" value="${esc(s?.email || '')}">${s ? `<span class="hint">${esc(t.emailHint)}</span>` : ''}</div>
         <div class="row2"><div class="field"><label for="sr">${esc(t.role)}</label><select class="select" id="sr"${self ? ' disabled' : ''}>${['coordinator', 'doctor', 'admin'].map((r) => `<option value="${r}"${(s?.role || 'coordinator') === r ? ' selected' : ''}>${esc(L().roles[r])}</option>`).join('')}</select></div>
-          <div class="field"><label for="sbr">${esc(t.branch)}</label><select class="select" id="sbr"><option value="">${esc(t.allBranches)}</option>${GROUPS.map((b) => `<option value="${b}"${groupOf(s?.branch) === b || (!s && b === GROUPS[0]) ? ' selected' : ''}>${esc(L().clinics[b])}</option>`).join('')}</select></div></div>
+          <div class="field"><label for="sbr">${esc(t.branch)}</label><select class="select" id="sbr"><option value="">${esc(t.allBranches)}</option>${liveGroups().map((b) => `<option value="${b}"${groupOf(s?.branch) === b || (!s && b === GROUPS[0]) ? ' selected' : ''}>${esc(L().clinics[b])}</option>`).join('')}</select></div></div>
         <p class="hint" style="margin:-6px 0 12px">${esc(t.branchHint)}</p>
         ${s ? '' : `<div class="field"><label for="sph">${esc(t.phone)}</label><input class="input ltr" id="sph" dir="ltr" placeholder="+20…"></div>`}
         <p class="form-err" id="serr" role="alert"></p>
       </form>
       <div class="modal__f">${s && !self ? `<button class="btn btn--danger btn--sm" type="button" id="sact">${esc(s.active ? t.deactivate : t.activate)}</button><button class="btn btn--ghost btn--sm spacer" type="button" id="sreset">${esc(t.reset)}</button>` : '<span class="spacer"></span>'}<button class="btn btn--ghost" type="button" data-close>${esc(L().common.cancel)}</button><button class="btn btn--primary" type="submit" form="stf">${esc(L().common.save)}</button></div>`);
     // Only admins may have "all branches"; coordinators and doctors belong to exactly one branch.
-    const syncBranch = () => { const admin = $('#sr').value === 'admin'; const all = $('#sbr option[value=""]'); all.disabled = !admin; if (!admin && !$('#sbr').value) $('#sbr').value = GROUPS[0]; };
+    const syncBranch = () => { const admin = $('#sr').value === 'admin'; const all = $('#sbr option[value=""]'); all.disabled = !admin; if (!admin && !$('#sbr').value) $('#sbr').value = liveGroups()[0]; };
     $('#sr').addEventListener('change', syncBranch); syncBranch();
     $('#stf').onsubmit = async (e) => {
       e.preventDefault();
@@ -768,7 +776,7 @@
   // ---------------------------------------------------------------- settings (admin)
   VIEWS.settings = () => {
     const t = L().settingsView;
-    return { title: t.title, sub: t.sub, body: () => `<div class="grid grid--2">${S.clinics.filter((c) => c.scheduling !== 'blocks').map((c) => {
+    return { title: t.title, sub: t.sub, body: () => `${reportsPanel()}<div class="grid grid--2">${liveClinics().filter((c) => c.scheduling !== 'blocks').map((c) => {
       const hrs = (wd) => S.hours.find((h) => h.branch === c.branch && h.weekday === wd);
       const closures = S.closures.filter((x) => x.branch === c.branch);
       return `<form class="panel" data-clinic="${c.branch}"><h3>${esc(S.lang === 'ar' ? c.name_ar : c.name_en)}<span class="ct ltr">${esc(c.timezone)}</span></h3>
@@ -782,6 +790,14 @@
       </form>`;
     }).join('')}</div>`,
     bindBody: () => {
+      $$('#vbody [data-fb-done]').forEach((b) => {
+        b.onclick = async () => {
+          const done = b.dataset.fbDone === '1';
+          const { error } = await sb.from('crm_feedback').update({ done_at: done ? null : new Date().toISOString() }).eq('id', b.dataset.fb);
+          if (error) return toast(await errText(error), true);
+          await refresh();
+        };
+      });
       $$('#vbody form[data-clinic]').forEach((f) => {
         const branch = f.dataset.clinic;
         f.onsubmit = async (e) => {
@@ -854,7 +870,7 @@
         <div class="stages" aria-label="${esc(L().requestsView.colStage)}">${['new', 'contacted', 'qualified', 'booked', 'lost'].map((st) => `<span class="stage" style="--c:${stageColor(st)}"${l.status === st ? ' aria-current="step"' : ''}>${esc(L().stages[st])}</span>`).join('')}${l.status === 'partial' ? `<span class="stage" style="--c:var(--s-partial)" aria-current="step">${esc(L().stages.partial)}</span>` : ''}</div>
         ${isDoctor() ? `<p class="notice">🩺 ${esc(t.doctorView)}</p>` : ''}
         ${isAdmin() && (!GROUPS.includes(l.branch) || !S.staff.some((x) => x.active && x.role === 'coordinator' && x.branch === l.branch)) ? `<p class="notice">🏷 ${esc(t.adminQueue)}</p>` : ''}
-        ${isAdmin() ? `<div class="field" style="margin:0"><label for="mvbr">${esc(t.moveBranch)}</label><select class="select" id="mvbr">${GROUPS.includes(l.branch) ? '' : `<option value="" selected>${esc(L().clinics[l.branch])}</option>`}${GROUPS.map((b) => `<option value="${b}"${l.branch === b ? ' selected' : ''}>${esc(L().clinics[b])}</option>`).join('')}</select></div>` : ''}
+        ${isAdmin() ? `<div class="field" style="margin:0"><label for="mvbr">${esc(t.moveBranch)}</label><select class="select" id="mvbr">${liveGroups().includes(l.branch) ? '' : `<option value="" selected>${esc(L().clinics[l.branch])}</option>`}${liveGroups().map((b) => `<option value="${b}"${l.branch === b ? ' selected' : ''}>${esc(L().clinics[b])}</option>`).join('')}</select></div>` : ''}
         ${sla ? `<div><span class="sla sla--${sla.cls}">⏱ ${esc(t.sla)}: ${esc(sla.txt)}</span></div>` : ''}
         <div class="panel"><div class="dl">
           <div><div class="k">${esc(t.phone)}</div><div class="v ltr tnum">${esc(l.phone)}</div></div>
@@ -925,13 +941,14 @@
     else if (e.kind === 'assignment') { head = `${L1.lead.owner} → ${e.body}`; color = 'var(--sand)'; }
     else if (e.kind === 'medical') { head = `🩺 ${L1.lead.medicalNote}`; color = 'var(--s-qualified)'; }
     else if (e.kind === 'photo') { head = `🖼 ${m.kind === 'follow_up' ? L1.photosView.month(m.follow_up_month) : L1.photosView.kinds[m.kind] || m.kind}`; color = 'var(--orange)'; }
+    else if (e.kind === 'system' && m.action === 'manual') { head = `➕ ${L1.addLead.event(L1.sources[m.source] || m.source)}`; color = 'var(--s-new)'; }
     else head = e.kind === 'note' ? '📝' : e.kind;
     const extra = [];
     if (m.follow_up) extra.push(`↻ ${fmtDT(m.follow_up)}`);
     if (m.appointment_start && m.branch) extra.push(`📅 ${fmtDT(m.appointment_start, clinicTz(m.branch))} (${L1.clinicShort[m.branch]})`);
     if (e.kind === 'appointment' && m.action === 'reschedule' && m.start) extra.push(`📅 ${fmtDT(m.start)}`);
     if (m.lost_reason) extra.push(L1.lostReasons[m.lost_reason] || m.lost_reason);
-    return `<div class="ev" style="--c:${color}"><div class="h"><b>${esc(head)}</b><span>${esc(e.author_name || '—')} · ${esc(fmtDT(e.created_at))}</span></div>${e.kind === 'assignment' || (e.kind === 'photo' && e.body === m.kind) ? '' : `<div class="b">${esc(e.body)}</div>`}${extra.length ? `<div class="muted" style="font-size:.82rem;margin-top:4px">${extra.map(esc).join(' · ')}</div>` : ''}</div>`;
+    return `<div class="ev" style="--c:${color}"><div class="h"><b>${esc(head)}</b><span>${esc(e.author_name || '—')} · ${esc(fmtDT(e.created_at))}</span></div>${e.kind === 'assignment' || (e.kind === 'photo' && e.body === m.kind) || (e.kind === 'system' && m.action === 'manual') ? '' : `<div class="b">${esc(e.body)}</div>`}${extra.length ? `<div class="muted" style="font-size:.82rem;margin-top:4px">${extra.map(esc).join(' · ')}</div>` : ''}</div>`;
   }
 
   // ---------------------------------------------------------------- forced call outcome
@@ -1099,6 +1116,82 @@
       closeModal(); toast(t.done);
       await refresh({ quiet: true }); await loadLeadDetail(); renderDrawer();
     };
+  }
+
+  // ---------------------------------------------------------------- add a client by hand (WhatsApp, phone, walk-in …)
+  const canAdd = () => !!S.me && !isDoctor() && (isAdmin() || liveGroups().includes(S.me.branch));
+  const ADD_SOURCES = ['whatsapp', 'phone', 'walk_in', 'instagram', 'facebook', 'referral', 'other'];
+  const ADD_SERVICES = ['hair-transplant', 'beard-moustache-transplant', 'scar-hair-transplant', 'stem-cell-hair-therapy', 'g-cell-hair-therapy', 'regenera-activa', 'prp-hair-treatment', 'hair-mesotherapy'];
+  // Numbers typed the Egyptian way (010…, 0020…, Arabic digits) become +20…; anything else must start with + and the country code.
+  function addPhone(raw) {
+    let p = String(raw || '').replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))).replace(/[\s\-().]/g, '').replace(/^00/, '+');
+    if (/^01[0125]\d{8}$/.test(p)) p = '+2' + p;
+    else if (/^20\d{10}$/.test(p)) p = '+' + p;
+    return p;
+  }
+  function openAddLead() {
+    const t = L().addLead;
+    const groups = liveGroups();
+    const pickBranch = isAdmin() && groups.length > 1;
+    const st = { source: 'whatsapp' };
+    openModal(`<div class="modal__h"><div><h2>+ ${esc(t.title)}</h2><p>${esc(t.sub)}</p></div></div>
+      <form class="modal__b" id="alf" novalidate>
+        <div class="row2"><div class="field"><label for="aln">${esc(t.name)}</label><input class="input" id="aln" maxlength="120" autocomplete="off" required></div>
+          <div class="field"><label for="alp">${esc(t.phone)}</label><input class="input ltr" id="alp" dir="ltr" inputmode="tel" autocomplete="off" placeholder="010 1234 5678" required><span class="hint" id="alph">${esc(t.phoneHint)}</span></div></div>
+        <div class="field"><span class="k">${esc(t.source)}</span><div class="seg seg--sm" role="group">${ADD_SOURCES.map((s) => `<button type="button" data-src="${s}" aria-pressed="${st.source === s}">${esc(L().sources[s])}</button>`).join('')}</div></div>
+        <div class="row2"><div class="field"><label for="als">${esc(t.service)}</label><select class="select" id="als"><option value="">${esc(t.serviceNone)}</option>${ADD_SERVICES.map((k) => `<option value="${k}">${esc(L().services[k] || k)}</option>`).join('')}</select></div>
+          ${pickBranch ? `<div class="field"><label for="alb">${esc(t.branch)}</label><select class="select" id="alb">${groups.map((g) => `<option value="${g}">${esc(L().clinics[g])}</option>`).join('')}</select></div>` : ''}</div>
+        <div class="field"><label for="alnote">${esc(t.notes)}</label><textarea class="textarea" id="alnote" maxlength="2000" placeholder="${esc(t.notesPh)}"></textarea></div>
+        <p class="form-err" id="alerr" role="alert"></p><div id="aldup"></div>
+      </form>
+      <div class="modal__f"><button class="linkbtn spacer" type="button" data-close>${esc(L().common.cancel)}</button><button class="btn btn--primary" type="submit" form="alf" id="alsave">${esc(t.save)}</button></div>`);
+    $$('[data-src]').forEach((b) => { b.onclick = () => { st.source = b.dataset.src; $$('[data-src]').forEach((x) => x.setAttribute('aria-pressed', String(x === b))); }; });
+    $('#alp').addEventListener('blur', () => { const p = addPhone($('#alp').value); if (p) $('#alp').value = p; });
+    $('#aln').focus();
+    $('#alf').onsubmit = async (e) => {
+      e.preventDefault(); $('#alerr').textContent = ''; $('#aldup').innerHTML = '';
+      const name = $('#aln').value.trim(); const phone = addPhone($('#alp').value);
+      if (name.length < 2) { $('#alerr').textContent = L().errors.BAD_NAME; return $('#aln').focus(); }
+      if (!/^\+[1-9]\d{7,14}$/.test(phone)) { $('#alerr').textContent = L().errors.BAD_PHONE; return $('#alp').focus(); }
+      const btn = $('#alsave'); btn.disabled = true;
+      const { data, error } = await sb.rpc('crm_create_lead', { p_name: name, p_phone: phone, p_source: st.source, p_service: $('#als').value || null,
+        p_branch: pickBranch ? $('#alb').value : null, p_notes: $('#alnote').value.trim() || null, p_lang: 'ar' });
+      btn.disabled = false;
+      if (error) { $('#alerr').textContent = await errText(error); return; }
+      if (data?.duplicate) {
+        $('#aldup').innerHTML = `<p class="notice">${esc(data.id ? t.duplicate(data.name || '') : t.dupHidden)}</p>${data.id ? `<button class="btn btn--navy btn--sm mt" type="button" id="alopen">${esc(t.open)}</button>` : ''}`;
+        const o = $('#alopen'); if (o) o.onclick = async () => { closeModal(); await refresh({ quiet: true }); openLead(data.id); };
+        return;
+      }
+      closeModal(); toast(t.saved);
+      await refresh({ quiet: true }); openLead(data.id);
+    };
+  }
+
+  // ---------------------------------------------------------------- problem reports (any staff → admin Telegram + Settings)
+  function openReport() {
+    const t = L().report;
+    openModal(`<div class="modal__h"><div><h2>🛠 ${esc(t.title)}</h2><p>${esc(t.sub)}</p></div></div>
+      <form class="modal__b" id="rpf" novalidate><div class="field"><label for="rpt">${esc(t.label)}</label><textarea class="textarea" id="rpt" maxlength="2000" placeholder="${esc(t.ph)}" style="min-height:140px"></textarea></div><p class="form-err" id="rperr" role="alert"></p></form>
+      <div class="modal__f"><button class="linkbtn spacer" type="button" data-close>${esc(L().common.cancel)}</button><button class="btn btn--primary" type="submit" form="rpf" id="rpsave">${esc(t.send)}</button></div>`);
+    $('#rpt').focus();
+    $('#rpf').onsubmit = async (e) => {
+      e.preventDefault();
+      const body = $('#rpt').value.trim();
+      if (body.length < 3) { $('#rperr').textContent = L().errors.COMMENT_REQUIRED; return; }
+      $('#rpsave').disabled = true;
+      const { error } = await sb.functions.invoke('crm-daily', { body: { action: 'feedback', body, page: S.view } });
+      $('#rpsave').disabled = false;
+      if (error) { $('#rperr').textContent = await errText(error); return; }
+      closeModal(); toast(t.sent);
+      if (isAdmin()) refresh({ quiet: true });
+    };
+  }
+  function reportsPanel() {
+    if (!isAdmin()) return '';
+    const t = L().report; const list = S.feedback || [];
+    const open = list.filter((f) => !f.done_at).length;
+    return `<div class="panel fb" style="margin-bottom:18px"><h3>🛠 ${esc(t.panel)}<span class="ct">${esc(t.openCount(open))}</span></h3><div class="list">${list.slice(0, 60).map((f) => `<div class="li${f.done_at ? ' is-done' : ''}"><span class="grow"><span class="t">${esc(f.body)}</span><span class="s">${esc(f.author_name || '—')} · ${esc(L().roles[f.role] || f.role || '')} · ${esc(fmtDT(f.created_at))}${f.page ? ' · ' + esc(L().tabs[f.page] || f.page) : ''}</span></span><button class="btn btn--ghost btn--sm" type="button" data-fb="${f.id}" data-fb-done="${f.done_at ? 1 : 0}">${esc(f.done_at ? t.reopen : t.done)}</button></div>`).join('') || `<p class="empty">${esc(t.none)}</p>`}</div></div>`;
   }
 
   // ---------------------------------------------------------------- appointment actions
@@ -1472,7 +1565,7 @@
 
   async function openImport() {
     const t = L().importView;
-    const st = { branch: isAdmin() ? (S.f.clinic !== 'all' && GROUPS.includes(S.f.clinic) ? S.f.clinic : 'egypt') : S.me.branch, def: 'new', file: null, headers: [], data: [], map: {}, rows: [], res: null };
+    const st = { branch: isAdmin() ? (S.f.clinic !== 'all' && liveGroups().includes(S.f.clinic) ? S.f.clinic : liveGroups()[0]) : S.me.branch, def: 'new', file: null, headers: [], data: [], map: {}, rows: [], res: null };
     const { data: hist } = await sb.from('lead_imports').select('*').order('created_at', { ascending: false }).limit(8);
     openModal(`<div class="modal__h"><div><h2>${esc(t.title)}</h2><p>${esc(t.sub)}</p></div></div><div class="modal__b" id="impb"></div><div class="modal__f" id="impf"></div>`, { dismissable: false });
     $('.modal').classList.add('modal--wide');
@@ -1480,7 +1573,7 @@
 
     const step1 = () => {
       $('#impb').innerHTML = `
-        <div class="row2"><div class="field"><label for="ibr">${esc(t.branch)}</label><select class="select" id="ibr"${isAdmin() ? '' : ' disabled'}>${GROUPS.map((b) => `<option value="${b}"${st.branch === b ? ' selected' : ''}>${esc(L().clinics[b])}</option>`).join('')}</select><span class="hint">${esc(t.branchHint)}</span></div>
+        <div class="row2"><div class="field"><label for="ibr">${esc(t.branch)}</label><select class="select" id="ibr"${isAdmin() ? '' : ' disabled'}>${liveGroups().map((b) => `<option value="${b}"${st.branch === b ? ' selected' : ''}>${esc(L().clinics[b])}</option>`).join('')}</select><span class="hint">${esc(t.branchHint)}</span></div>
           <div class="field"><label for="idef">${esc(t.defStage)}</label><select class="select" id="idef">${['new', 'contacted', 'qualified', 'booked', 'lost'].map((s) => `<option value="${s}"${st.def === s ? ' selected' : ''}>${esc(L().stages[s])}</option>`).join('')}</select><span class="hint">${esc(t.defStageHint)}</span></div></div>
         <div class="field"><label for="ifile">${esc(t.file)}</label><input class="input" type="file" id="ifile" accept=".xlsx,.xlsm,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv"><span class="hint">${esc(t.fileHint)}</span></div>
         <p class="muted"><button class="linkbtn" type="button" id="itpl">⤓ ${esc(t.template)}</button> — ${esc(t.templateHint)}</p>

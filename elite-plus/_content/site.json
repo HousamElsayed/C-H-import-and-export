@@ -43,5 +43,8 @@
     "clarityId": null,
     "supabaseUrl": "https://wrkotkzgdzlpbbsgcoug.supabase.co",
     "supabaseAnonKey": null
-  }
+  },
+  "assessmentBranches": [
+    "egypt"
+  ]
 }
