@@ -378,3 +378,4 @@ button.blk:hover { background: color-mix(in srgb, var(--c) 14%, #fff); }
 .seg--sm button { padding: 8px 10px; font-size: .9rem; justify-content: center; }
 .fb .li .t { white-space: pre-wrap; overflow: visible; text-overflow: clip; }
 .fb .li.is-done { opacity: .55; }
+td.ltr { display: table-cell; }

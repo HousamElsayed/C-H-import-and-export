@@ -59,7 +59,8 @@
   const liveGroups = () => GROUPS.filter((g) => !S.clinics.length || liveClinics().some((c) => groupOf(c.branch) === g));
   const myLocations = () => liveClinics().map((c) => c.branch).filter((b) => isAdmin() || !S.me?.branch || groupOf(b) === S.me.branch);
   const schedLocations = () => myLocations().filter(isBlocks);
-  const canEditSchedule = () => isAdmin() || isDoctor();
+  // Only accounts with can_schedule (Dr. Ahmed) may change the doctor's schedule; everyone else sees it read-only.
+  const canEditSchedule = () => !!S.me?.can_schedule;
   const saturdayOf = (ymd) => addDays(ymd, -((dow(ymd) + 1) % 7));
   const clinicTz = (b) => S.clinics.find((c) => c.branch === b)?.timezone || 'Europe/Istanbul';
   const staffById = (id) => S.staff.find((s) => s.user_id === id);
@@ -217,10 +218,57 @@
     S.me = me;
     if (!TABS().includes(S.view)) S.view = TABS()[0];
     if (me.must_change_password || RECOVERY) return renderPassword(true, RECOVERY);
+    if (!me.personal_email_at) {
+      // Came back through the one-time link? That proves the email; otherwise ask for it.
+      const { data: ok } = await sb.rpc('crm_email_verified');
+      if (!ok) return renderEmailStep();
+      if (/type=magiclink/.test(location.hash)) history.replaceState(null, '', location.pathname);
+      toast(L().emailStep.done);
+      return afterLogin(session);
+    }
     $('#app').innerHTML = '<div class="boot"><img src="assets/img/logo-mark.svg" alt="" width="56" height="56"></div>';
     try { await loadAll(); } catch (e) { toast(await errText(e), true); }
     if (!TABS().includes(S.view)) S.view = TABS()[0];
     renderShell(); renderView(); startTimers();
+  }
+
+  // First-time setup, step 2: the person's own email becomes their login and is proven with a one-time sign-in link.
+  function renderEmailStep(sentTo = null) {
+    const t = L().emailStep;
+    const card = (inner) => { $('#app').innerHTML = `<main class="auth"><div class="auth__card"><img class="auth__logo" src="assets/img/logo-navy.svg" alt="Elite+" width="180" height="54">${inner}<button class="linkbtn auth__link" type="button" id="eslogout">${esc(L().login.logout)}</button></div></main>`; $('#eslogout').onclick = () => sb.auth.signOut(); };
+    const send = async (email) => {
+      const { error } = await sb.auth.signInWithOtp({ email, options: { shouldCreateUser: false, emailRedirectTo: location.origin + location.pathname } });
+      return error;
+    };
+    if (!sentTo) {
+      card(`<h1>${esc(t.title)}</h1><p class="muted">${esc(t.sub)}</p>
+        <form id="esf" novalidate><div class="field"><label for="esm">${esc(t.label)}</label><input class="input ltr" id="esm" type="email" dir="ltr" autocomplete="email" placeholder="name@gmail.com"><span class="hint">${esc(t.hint)}</span></div>
+        <p class="form-err" id="eserr" role="alert"></p><button class="btn btn--primary" type="submit" style="width:100%">${esc(t.send)}</button></form>`);
+      $('#esm').focus();
+      $('#esf').onsubmit = async (e) => {
+        e.preventDefault(); const btn = $('#esf button[type=submit]'); $('#eserr').textContent = '';
+        const email = $('#esm').value.trim().toLowerCase();
+        if (!/^[^\s@]+@[^\s@]+\.[A-Za-z]{2,}$/.test(email)) { $('#eserr').textContent = L().errors.BAD_EMAIL; return; }
+        btn.disabled = true;
+        try { await adminCall({ action: 'set_my_email', email }); } catch (err) { btn.disabled = false; $('#eserr').textContent = await errText(err); return; }
+        const err = await send(email);
+        btn.disabled = false;
+        if (err) { $('#eserr').textContent = /rate|seconds|too many/i.test(err.message || '') ? L().login.resetWait : await errText(err); return; }
+        S.me.email = email; renderEmailStep(email);
+      };
+      return;
+    }
+    card(`<h1>${esc(t.sentTitle)}</h1><p>${esc(t.sentSub(sentTo))}</p>
+      <p class="auth__ok">${esc(t.sentNote)}</p><p class="form-err" id="eserr" role="alert"></p>
+      <button class="btn btn--primary" type="button" id="esdone" style="width:100%">${esc(t.confirmed)}</button>
+      <div class="toolbar" style="margin-top:10px;justify-content:space-between"><button class="btn btn--ghost btn--sm" type="button" id="esagain">${esc(t.resend)}</button><button class="btn btn--ghost btn--sm" type="button" id="eschange">${esc(t.change)}</button></div>`);
+    $('#esdone').onclick = async () => {
+      const { data: me } = await sb.from('staff').select('*').eq('user_id', S.user.id).maybeSingle();
+      if (me?.personal_email_at) { const { data } = await sb.auth.getSession(); return afterLogin(data.session); }
+      $('#eserr').textContent = t.notYet;
+    };
+    $('#esagain').onclick = async () => { const err = await send(sentTo); $('#eserr').textContent = err ? (/rate|seconds|too many/i.test(err.message || '') ? L().login.resetWait : L().errors.generic) : t.resent; };
+    $('#eschange').onclick = () => renderEmailStep();
   }
 
   const pwOk = (p) => p.length >= 10 && /[A-Za-z]/.test(p) && /\d/.test(p);
@@ -308,7 +356,12 @@
   // ---------------------------------------------------------------- shell
   // The schedule tab exists while clinics are unknown (before the first load) or when the user has a scheduled location.
   const hasSched = () => !S.loaded || schedLocations().length > 0;
-  const TABS = () => (isDoctor() ? [...(hasSched() ? ['schedule'] : []), 'calendar', 'photos', 'requests'] : ['overview', 'clients', 'calendar', ...(hasSched() ? ['schedule'] : []), 'photos', 'inbox', 'campaigns', 'requests', ...(isAdmin() ? ['team', 'settings'] : [])]);
+  const TABS = () => {
+    if (isDoctor()) return [...(hasSched() ? ['schedule'] : []), 'calendar', 'photos', 'requests'];
+    const sched = hasSched() ? ['schedule'] : [];
+    // The doctor's own account opens on the schedule.
+    return [...(canEditSchedule() ? sched : []), 'overview', 'clients', 'calendar', ...(canEditSchedule() ? [] : sched), 'photos', 'inbox', 'campaigns', 'requests', ...(isAdmin() ? ['team', 'settings'] : [])];
+  };
   function renderShell() {
     const t = L();
     $('#app').innerHTML = `<header class="hdr"><div class="hdr__in">
@@ -726,7 +779,7 @@
     const t = L().teamView;
     return { title: t.title, sub: t.sub, actions: `<button class="btn btn--primary btn--sm" id="newStaff">+ ${esc(t.add)}</button>`,
       bind: () => { $('#newStaff').onclick = () => openStaff(null); },
-      body: () => `<div class="tablewrap"><table><thead><tr><th>${esc(t.name)}</th><th>${esc(t.email)}</th><th>${esc(t.role)}</th><th>${esc(t.branch)}</th><th>${esc(t.active)}</th></tr></thead><tbody>${S.staff.map((s) => `<tr data-staff="${s.user_id}"><td><span class="avatar">${esc(initials(s.full_name || s.email))}</span> <b>${esc(s.full_name || '—')}</b>${s.user_id === S.me.user_id ? ` <span class="chip">${esc(L().common.you)}</span>` : ''}</td><td class="ltr">${esc(s.email || '')}</td><td>${esc(L().roles[s.role])}</td><td>${esc(s.branch ? L().clinicShort[s.branch] : t.allBranches)}</td><td>${s.active ? `<span class="good">${esc(t.active)}</span>` : `<span class="bad">${esc(t.inactive)}</span>`}</td></tr>`).join('')}</tbody></table></div>`,
+      body: () => `<div class="tablewrap"><table><thead><tr><th>${esc(t.name)}</th><th>${esc(t.email)}</th><th>${esc(t.role)}</th><th>${esc(t.branch)}</th><th>${esc(t.active)}</th></tr></thead><tbody>${S.staff.map((s) => `<tr data-staff="${s.user_id}"><td><span class="avatar">${esc(initials(s.full_name || s.email))}</span> <b>${esc(s.full_name || '—')}</b>${s.can_schedule ? ` <span class="chip">📅 ${esc(t.schedBadge)}</span>` : ''}${s.email_verified === false ? ` <span class="chip">✉ ${esc(t.emailPending)}</span>` : ''}${s.user_id === S.me.user_id ? ` <span class="chip">${esc(L().common.you)}</span>` : ''}</td><td class="ltr">${esc(s.email || '')}</td><td>${esc(L().roles[s.role])}</td><td>${esc(s.branch ? L().clinicShort[s.branch] : t.allBranches)}</td><td>${s.active ? `<span class="good">${esc(t.active)}</span>` : `<span class="bad">${esc(t.inactive)}</span>`}</td></tr>`).join('')}</tbody></table></div>`,
       bindBody: () => { $$('#vbody [data-staff]').forEach((el) => { el.onclick = () => openStaff(S.staff.find((s) => s.user_id === el.dataset.staff)); }); } };
   };
   async function adminCall(body) {
@@ -748,6 +801,7 @@
         <div class="row2"><div class="field"><label for="sr">${esc(t.role)}</label><select class="select" id="sr"${self ? ' disabled' : ''}>${['coordinator', 'doctor', 'admin'].map((r) => `<option value="${r}"${(s?.role || 'coordinator') === r ? ' selected' : ''}>${esc(L().roles[r])}</option>`).join('')}</select></div>
           <div class="field"><label for="sbr">${esc(t.branch)}</label><select class="select" id="sbr"><option value="">${esc(t.allBranches)}</option>${liveGroups().map((b) => `<option value="${b}"${groupOf(s?.branch) === b || (!s && b === GROUPS[0]) ? ' selected' : ''}>${esc(L().clinics[b])}</option>`).join('')}</select></div></div>
         <p class="hint" style="margin:-6px 0 12px">${esc(t.branchHint)}</p>
+        <label class="chk" style="margin-bottom:4px"><input type="checkbox" id="ssch"${s?.can_schedule ? ' checked' : ''}> 📅 ${esc(t.canSchedule)}</label><p class="hint" style="margin:0 0 12px">${esc(t.canScheduleHint)}</p>
         ${s ? '' : `<div class="field"><label for="sph">${esc(t.phone)}</label><input class="input ltr" id="sph" dir="ltr" placeholder="+20…"></div>`}
         <p class="form-err" id="serr" role="alert"></p>
       </form>
@@ -761,10 +815,10 @@
       try {
         if (s) {
           const newEmail = $('#se').value.trim().toLowerCase();
-          await adminCall({ action: 'update', user_id: s.user_id, full_name: $('#sn').value.trim(), ...(self ? {} : { role: $('#sr').value }), branch: $('#sbr').value || null, ...(newEmail && newEmail !== (s.email || '').toLowerCase() ? { email: newEmail } : {}) });
+          await adminCall({ action: 'update', user_id: s.user_id, full_name: $('#sn').value.trim(), ...(self ? {} : { role: $('#sr').value }), branch: $('#sbr').value || null, can_schedule: $('#ssch').checked, ...(newEmail && newEmail !== (s.email || '').toLowerCase() ? { email: newEmail } : {}) });
           closeModal(); toast(L().common.saved); refresh();
         } else {
-          const r = await adminCall({ action: 'create', email: $('#se').value.trim(), full_name: $('#sn').value.trim(), role: $('#sr').value, branch: $('#sbr').value || null, phone: $('#sph').value.trim() || null });
+          const r = await adminCall({ action: 'create', email: $('#se').value.trim(), full_name: $('#sn').value.trim(), role: $('#sr').value, branch: $('#sbr').value || null, phone: $('#sph').value.trim() || null, can_schedule: $('#ssch').checked });
           await refresh(); showTempPassword(r.temp_password, t.created);
         }
       } catch (err) { $('#serr').textContent = await errText(err); }

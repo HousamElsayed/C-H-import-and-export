@@ -1,8 +1,10 @@
 // Supabase Edge Function: POST /functions/v1/crm-admin — staff accounts for the Elite+ CRM.
-// Actions (caller must be an active admin):
+// Actions (caller must be an active admin, except set_my_email):
 //   create         {email, full_name, role, branch, phone}  → {user_id, temp_password}
 //   update         {user_id, full_name?, role?, branch?, phone?, active?, email?}
 //   reset_password {user_id}                                  → {temp_password}
+//   set_my_email   {email}  (any active staff, first-time setup only: personal_email_at is null) → login email becomes
+//                  the person's own; the CRM then emails a one-time sign-in link and crm_email_verified() records the proof.
 // Bootstrap: while NO active admin exists, a request carrying header x-bootstrap = Vault secret 'crm_bootstrap_token' may
 // create the first admin. It switches itself off as soon as one admin exists.
 // Deploy with verify_jwt = false: the function verifies the caller's session itself (publishable keys are not JWTs).
@@ -53,6 +55,7 @@ function cleanStaff(input: Record<string, unknown>) {
     out.phone = p;
   }
   if ('active' in input) out.active = Boolean(input.active);
+  if ('can_schedule' in input) out.can_schedule = Boolean(input.can_schedule);
   return out;
 }
 
@@ -82,8 +85,22 @@ Deno.serve(async (req) => {
 
   if (!bootstrap) {
     if (!callerId) return json(h, 401, { error: 'UNAUTHENTICATED' });
-    const { data: me } = await db.from('staff').select('role, active').eq('user_id', callerId).maybeSingle();
-    if (!me || !me.active || me.role !== 'admin') return json(h, 403, { error: 'FORBIDDEN' });
+    const { data: me } = await db.from('staff').select('role, active, email, personal_email_at').eq('user_id', callerId).maybeSingle();
+    if (!me || !me.active) return json(h, 403, { error: 'FORBIDDEN' });
+    if (action === 'set_my_email') {
+      if (me.personal_email_at) return json(h, 403, { error: 'ALREADY_VERIFIED' });
+      const email = String(body.email ?? '').trim().toLowerCase();
+      if (!EMAIL.test(email)) return json(h, 400, { error: 'BAD_EMAIL' });
+      if (/@eliteplusclinic\.com$/.test(email)) return json(h, 400, { error: 'PERSONAL_EMAIL_REQUIRED' });  // temporary logins live here
+      if (email !== String(me.email ?? '').toLowerCase()) {
+        const { error: ee } = await db.auth.admin.updateUserById(callerId, { email, email_confirm: true });
+        if (ee) return json(h, 409, { error: /already|exists|registered/i.test(ee.message) ? 'EMAIL_EXISTS' : 'UPDATE_FAILED' });
+        const { error: e2 } = await db.from('staff').update({ email }).eq('user_id', callerId);
+        if (e2) return json(h, 500, { error: 'UPDATE_FAILED' });
+      }
+      return json(h, 200, { ok: true, email });
+    }
+    if (me.role !== 'admin') return json(h, 403, { error: 'FORBIDDEN' });
   } else if (action !== 'create' || body.role !== 'admin') {
     return json(h, 403, { error: 'BOOTSTRAP_ADMIN_ONLY' });
   }
@@ -92,7 +109,7 @@ Deno.serve(async (req) => {
     if (action === 'create') {
       const email = String(body.email ?? '').trim().toLowerCase();
       if (!EMAIL.test(email)) return json(h, 400, { error: 'BAD_EMAIL' });
-      const fields = cleanStaff({ full_name: body.full_name, role: body.role ?? 'coordinator', branch: body.branch ?? null, phone: body.phone ?? null });
+      const fields = cleanStaff({ full_name: body.full_name, role: body.role ?? 'coordinator', branch: body.branch ?? null, phone: body.phone ?? null, can_schedule: body.can_schedule ?? false });
       // Only admins work across branches; coordinators and doctors belong to exactly one branch.
       if (fields.role !== 'admin' && !fields.branch) return json(h, 400, { error: 'BRANCH_REQUIRED' });
       const password = tempPassword();
