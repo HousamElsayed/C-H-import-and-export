@@ -18,7 +18,7 @@ begin
   if char_length(v_name) < 2 then raise exception 'BAD_NAME'; end if;
   v_phone := regexp_replace(coalesce(p_phone, ''), '[\s\-().]', '', 'g');
   if v_phone !~ '^\+[1-9][0-9]{7,14}$' then raise exception 'BAD_PHONE'; end if;
-  if p_source is null or p_source not in ('whatsapp', 'phone', 'walk_in', 'instagram', 'facebook', 'telegram', 'referral', 'other') then
+  if p_source is null or p_source not in ('phone', 'walk_in') then  -- Meta channels (WhatsApp, Instagram, Facebook) come through their integration
     raise exception 'BAD_SOURCE';
   end if;
   v_branch := coalesce(nullif(p_branch, ''), case when me.branch in ('egypt', 'turkey') then me.branch end, 'egypt');

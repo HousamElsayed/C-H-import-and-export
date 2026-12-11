@@ -1118,9 +1118,10 @@
     };
   }
 
-  // ---------------------------------------------------------------- add a client by hand (WhatsApp, phone, walk-in …)
+  // ---------------------------------------------------------------- add a client by hand (phone call or walk-in)
   const canAdd = () => !!S.me && !isDoctor() && (isAdmin() || liveGroups().includes(S.me.branch));
-  const ADD_SOURCES = ['whatsapp', 'phone', 'walk_in', 'instagram', 'facebook', 'referral', 'other'];
+  // Only phone calls and walk-ins are entered by hand; WhatsApp / Instagram / Facebook will arrive through the Meta integration.
+  const ADD_SOURCES = ['phone', 'walk_in'];
   const ADD_SERVICES = ['hair-transplant', 'beard-moustache-transplant', 'scar-hair-transplant', 'stem-cell-hair-therapy', 'g-cell-hair-therapy', 'regenera-activa', 'prp-hair-treatment', 'hair-mesotherapy'];
   // Numbers typed the Egyptian way (010…, 0020…, Arabic digits) become +20…; anything else must start with + and the country code.
   function addPhone(raw) {
@@ -1133,7 +1134,7 @@
     const t = L().addLead;
     const groups = liveGroups();
     const pickBranch = isAdmin() && groups.length > 1;
-    const st = { source: 'whatsapp' };
+    const st = { source: 'phone' };
     openModal(`<div class="modal__h"><div><h2>+ ${esc(t.title)}</h2><p>${esc(t.sub)}</p></div></div>
       <form class="modal__b" id="alf" novalidate>
         <div class="row2"><div class="field"><label for="aln">${esc(t.name)}</label><input class="input" id="aln" maxlength="120" autocomplete="off" required></div>
