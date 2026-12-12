@@ -3,6 +3,8 @@
 //   create         {email, full_name, role, branch, phone}  → {user_id, temp_password}
 //   update         {user_id, full_name?, role?, branch?, phone?, active?, email?}
 //   reset_password {user_id}                                  → {temp_password}
+//   erase_patient  {lead_id, reason?}  → deletes the patient's files and every record of them (same lead id, or the
+//                  same phone number), then logs only the date, who erased and how many records/files.
 //   set_my_email   {email}  (any active staff, first-time setup only: personal_email_at is null) → login email becomes
 //                  the person's own; the CRM then emails a one-time sign-in link and crm_email_verified() records the proof.
 // Bootstrap: while NO active admin exists, a request carrying header x-bootstrap = Vault secret 'crm_bootstrap_token' may
@@ -106,6 +108,39 @@ Deno.serve(async (req) => {
   }
 
   try {
+    if (action === 'erase_patient') {
+      const leadId = String(body.lead_id ?? '');
+      if (!/^[0-9a-f-]{36}$/i.test(leadId)) return json(h, 400, { error: 'BAD_LEAD' });
+      const { data: lead } = await db.from('leads').select('id, phone').eq('id', leadId).maybeSingle();
+      if (!lead) return json(h, 404, { error: 'NOT_FOUND' });
+      const { data: same } = await db.from('leads').select('id').eq('phone', lead.phone);
+      const ids = [...new Set([lead.id as string, ...(same ?? []).map((x) => x.id as string)])];
+      // Files first: everything stored under each lead's folder (website photos and CRM uploads).
+      let files = 0;
+      for (const id of ids) {
+        const paths: string[] = [];
+        const walk = async (prefix: string) => {
+          const { data: items } = await db.storage.from('lead-photos').list(prefix, { limit: 1000 });
+          for (const it of items ?? []) {
+            const p = `${prefix}/${it.name}`;
+            if (it.id) paths.push(p); else await walk(p);
+          }
+        };
+        await walk(id);
+        if (paths.length) {
+          const { error: se } = await db.storage.from('lead-photos').remove(paths);
+          if (se) return json(h, 500, { error: 'ERASE_FAILED' });
+          files += paths.length;
+        }
+      }
+      const { error: de } = await db.from('leads').delete().in('id', ids);  // calls, notes, appointments, photo records cascade
+      if (de) return json(h, 500, { error: 'ERASE_FAILED' });
+      const { data: me } = await db.from('staff').select('full_name, email').eq('user_id', callerId).maybeSingle();
+      await db.from('erasure_log').insert({ erased_by: callerId, by_name: me?.full_name || me?.email || null, records: ids.length, files,
+        reason: body.reason ? String(body.reason).slice(0, 300) : null });
+      return json(h, 200, { ok: true, records: ids.length, files });
+    }
+
     if (action === 'create') {
       const email = String(body.email ?? '').trim().toLowerCase();
       if (!EMAIL.test(email)) return json(h, 400, { error: 'BAD_EMAIL' });

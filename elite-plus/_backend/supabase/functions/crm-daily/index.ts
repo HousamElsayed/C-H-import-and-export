@@ -3,6 +3,8 @@
 //   {action:'sla'}                   → alert for new requests with no response after SLA_MINUTES (default 60)
 //   {action:'tg_chats'} / {action:'tg_test', chats:[…]} → setup helpers (cron secret only)
 //   {action:'feedback', body, page}  → a staff member's problem report: stored in crm_feedback and sent to the admin chat(s)
+//   {action:'review_alert', lead_id} → (database, cron secret) a case waits for the doctor: Telegram to the reviewers
+//   {action:'tg_link_start'} / {action:'tg_link_check'} → any staff: link their own Telegram (bot /start code) for alerts
 // Called by pg_cron (header x-cron-secret = Vault secret 'crm_cron_secret') or by an active admin from the CRM ("send now").
 // Privacy: messages carry first name + initial, service and time only — never phone numbers or health answers.
 // Env: TELEGRAM_BOT_TOKEN, TELEGRAM_ADMIN_CHAT_ID (comma-separated), ROUTING_JSON / TELEGRAM_CHAT_ID (SLA alerts
@@ -146,7 +148,7 @@ Deno.serve(async (req) => {
     if (!data.user) return json(h, 401, { error: 'UNAUTHENTICATED' });
     const { data: me } = await db.from('staff').select('user_id, role, active, full_name, email').eq('user_id', data.user.id).maybeSingle();
     // Any active staff member may report a problem; everything else is admin-only.
-    if (!me?.active || (me.role !== 'admin' && body.action !== 'feedback')) return json(h, 403, { error: 'FORBIDDEN' });
+    if (!me?.active || (me.role !== 'admin' && !['feedback', 'tg_link_start', 'tg_link_check'].includes(String(body.action)))) return json(h, 403, { error: 'FORBIDDEN' });
     staff = me;
   }
 
@@ -163,6 +165,45 @@ Deno.serve(async (req) => {
       const head = LANG === 'ar' ? `🛠 بلاغ مشكلة في الـCRM — ${name} (${role})` : `🛠 CRM problem report — ${name} (${role})`;
       const sent = await telegram(adminChats(), `${head}${page ? ` · ${page}` : ''}\n\n${text}`).catch(() => false);
       return json(h, 200, { ok: true, sent });
+    }
+    // A case waits for the doctor's approval: short alert (first name + initial, service, who sent it) — no medical details.
+    if (body.action === 'review_alert') {
+      if (!fromCron) return json(h, 403, { error: 'CRON_ONLY' });
+      const id = String(body.lead_id ?? '');
+      if (!/^[0-9a-f-]{36}$/i.test(id)) return json(h, 400, { error: 'BAD_LEAD' });
+      const { data: l } = await db.from('leads').select('name, service, review_status, review_requested_by').eq('id', id).maybeSingle();
+      if (!l || l.review_status !== 'pending') return json(h, 200, { sent: false, skipped: 'not_pending' });
+      const { data: reviewers } = await db.from('staff').select('telegram_chat_id').eq('active', true).eq('can_schedule', true).not('telegram_chat_id', 'is', null);
+      const { data: by } = await db.from('staff').select('full_name, email').eq('user_id', l.review_requested_by).maybeSingle();
+      const chats = (reviewers ?? []).map((r) => String(r.telegram_chat_id));
+      const text = LANG === 'ar'
+        ? `🩺 حالة جديدة تنتظر موافقتك (عملية)\n${short(l.name)} · ${svc(l.service)}\nأرسلها: ${by?.full_name || by?.email || '—'}\n\nافتح الـCRM ← «مراجعة الحالات»:\nhttps://crm.eliteplusclinic.com/`
+        : `🩺 New case waiting for your approval (operation)\n${short(l.name)} · ${svc(l.service)}\nSent by: ${by?.full_name || by?.email || '—'}\n\nOpen the CRM → "Cases to review":\nhttps://crm.eliteplusclinic.com/`;
+      const sent = chats.length ? await telegram(chats, text).catch(() => false) : false;
+      return json(h, 200, { sent, reviewers: chats.length });
+    }
+    // Telegram linking: the person opens t.me/<bot>?start=<code>, presses Start, then we read the bot's updates for that code.
+    if (body.action === 'tg_link_start' || body.action === 'tg_link_check') {
+      if (!staff) return json(h, 403, { error: 'STAFF_ONLY' });
+      const tok = env('TELEGRAM_BOT_TOKEN');
+      if (!tok) return json(h, 200, { telegram: false });
+      const me = await (await fetch(`https://api.telegram.org/bot${tok}/getMe`)).json();
+      const bot = me.result?.username;
+      if (body.action === 'tg_link_start') {
+        const code = Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, '0')).join('');
+        await db.from('staff').update({ tg_link_token: code }).eq('user_id', staff.user_id);
+        return json(h, 200, { url: `https://t.me/${bot}?start=${code}`, bot });
+      }
+      const { data: row } = await db.from('staff').select('tg_link_token').eq('user_id', staff.user_id).maybeSingle();
+      const code = row?.tg_link_token;
+      if (!code) return json(h, 200, { linked: false });
+      const r = await (await fetch(`https://api.telegram.org/bot${tok}/getUpdates?allowed_updates=%5B%22message%22%5D`)).json();
+      const hit = (r.result ?? []).map((u: { message?: { text?: string; chat?: { id: number; type: string } } }) => u.message)
+        .find((m: { text?: string; chat?: { type: string } } | undefined) => m?.chat?.type === 'private' && m?.text?.trim() === `/start ${code}`);
+      if (!hit) return json(h, 200, { linked: false });
+      await db.from('staff').update({ telegram_chat_id: String(hit.chat.id), tg_link_token: null }).eq('user_id', staff.user_id);
+      await telegram([String(hit.chat.id)], LANG === 'ar' ? '✅ تم ربط حسابك في Elite+ CRM — ستصلك هنا تنبيهات الحالات التي تنتظر موافقتك.' : '✅ Your Elite+ CRM account is linked — case alerts will arrive here.').catch(() => false);
+      return json(h, 200, { linked: true });
     }
     if (body.action === 'sla') {
       if (!fromCron) return json(h, 403, { error: 'CRON_ONLY' });
