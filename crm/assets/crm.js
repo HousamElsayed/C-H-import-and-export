@@ -491,9 +491,9 @@
   // ---------------------------------------------------------------- clients (board)
   VIEWS.clients = () => {
     const t = L().clientsView;
-    return { title: t.title, sub: t.sub, tools: toolsHTML({ incomplete: true }),
+    return { title: t.title, sub: t.sub, tools: (canAdd() ? quickAddHTML() : '') + toolsHTML({ incomplete: true }),
       actions: `${canAdd() ? `<button class="btn btn--primary btn--sm" id="addBtn">+ ${esc(L().addLead.button)}</button>` : ''}${canImport() ? `<button class="btn btn--navy btn--sm" id="impBtn">⇪ ${esc(L().importView.button)}</button>` : ''}`,
-      bind: () => { const b = $('#impBtn'); if (b) b.onclick = () => openImport(); const a = $('#addBtn'); if (a) a.onclick = () => openAddLead(); },
+      bind: () => { const b = $('#impBtn'); if (b) b.onclick = () => openImport(); const a = $('#addBtn'); if (a) a.onclick = () => openAddLead(); bindQuickAdd(); },
       body: () => {
       const leads = visibleLeads();
       const cols = (S.f.incomplete ? ['partial', ...BOARD] : BOARD);
@@ -1235,6 +1235,68 @@
       }
       closeModal(); toast(t.saved);
       await refresh({ quiet: true }); openLead(data.id);
+    };
+  }
+
+
+  // ---------------------------------------------------------------- quick entry (WhatsApp contacts until Meta is connected)
+  // One contact per Enter, or a pasted list (one "name – number" per line). Stays open; results listed under the box.
+  function quickAddHTML() {
+    const t = L().quickAdd;
+    return `<form class="panel qa-box no-print" id="qaf" novalidate>
+      <div class="qa-row"><b class="qa-title">⚡ ${esc(t.title)}</b>
+        <input class="input" id="qan" placeholder="${esc(t.name)}" maxlength="120" autocomplete="off" aria-label="${esc(t.name)}">
+        <input class="input ltr" id="qap" dir="ltr" inputmode="tel" placeholder="010 1234 5678" autocomplete="off" aria-label="${esc(t.phone)}">
+        <select class="select" id="qas" aria-label="${esc(L().addLead.source)}">${ADD_SOURCES.map((k) => `<option value="${k}">${esc(L().sources[k])}</option>`).join('')}</select>
+        <button class="btn btn--primary btn--sm" type="submit" id="qago">${esc(t.add)}</button>
+        <button class="linkbtn" type="button" id="qalist">${esc(t.pasteList)}</button></div>
+      <div id="qabulk" hidden><textarea class="textarea" id="qat" placeholder="${esc(t.listPh)}"></textarea><div class="toolbar" style="margin:8px 0 0"><button class="btn btn--navy btn--sm" type="button" id="qabulkgo">${esc(t.addAll)}</button><span class="hint">${esc(t.listHint)}</span></div></div>
+      <ul class="qa-log" id="qalog" aria-live="polite"></ul></form>`;
+  }
+  // "أحمد علي - 010 1234 5678", "Ahmed, +20 10…", "01012345678 Mona" → { name, phone } (phone = the longest run of digits).
+  function parseContact(line) {
+    const norm = String(line).replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)));
+    const m = norm.match(/(\+|00)?[\d][\d\s\-().]{6,}\d/g);
+    if (!m) return null;
+    const raw = m.sort((a, b) => b.replace(/\D/g, '').length - a.replace(/\D/g, '').length)[0];
+    const name = norm.replace(raw, ' ').replace(/[-–—,;:|\t]+/g, ' ').replace(/\s+/g, ' ').trim();
+    return { name, phone: addPhone(raw) };
+  }
+  function bindQuickAdd() {
+    const f = $('#qaf'); if (!f) return;
+    const t = L().quickAdd;
+    const log = (cls, html) => { const li = document.createElement('li'); li.className = cls; li.innerHTML = html; $('#qalog').prepend(li); while ($('#qalog').children.length > 30) $('#qalog').lastChild.remove(); };
+    const save = async (name, phone, source) => {
+      if (name.length < 2) { log('bad', `✕ ${esc(phone || '—')} — ${esc(L().errors.BAD_NAME)}`); return false; }
+      if (!/^\+[1-9]\d{7,14}$/.test(phone)) { log('bad', `✕ ${esc(name)} — ${esc(L().errors.BAD_PHONE)}`); return false; }
+      const { data, error } = await sb.rpc('crm_create_lead', { p_name: name, p_phone: phone, p_source: source, p_lang: 'ar' });
+      if (error) { log('bad', `✕ ${esc(name)} — ${esc(await errText(error))}`); return false; }
+      if (data?.duplicate) { log('dup', `⚠ ${esc(name)} <span class="ltr">${esc(phone)}</span> — ${esc(t.dup(data.name || ''))}${data.id ? ` <button class="linkbtn" type="button" data-lead="${data.id}">${esc(t.open)}</button>` : ''}`); return false; }
+      log('ok', `✓ ${esc(name)} <span class="ltr">${esc(phone)}</span> — ${esc(t.added)}`);
+      return true;
+    };
+    const bindLog = () => $$('#qalog [data-lead]').forEach((b) => { b.onclick = () => openLead(b.dataset.lead); });
+    f.onsubmit = async (e) => {
+      e.preventDefault();
+      const name = $('#qan').value.trim().replace(/\s+/g, ' '); const phone = addPhone($('#qap').value);
+      $('#qago').disabled = true;
+      const ok = await save(name, phone, $('#qas').value);
+      $('#qago').disabled = false; bindLog();
+      if (ok) { $('#qan').value = ''; $('#qap').value = ''; $('#qan').focus(); await refresh({ quiet: true }); }
+    };
+    $('#qan').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); $('#qap').focus(); } });
+    $('#qalist').onclick = () => { $('#qabulk').hidden = !$('#qabulk').hidden; if (!$('#qabulk').hidden) $('#qat').focus(); };
+    $('#qabulkgo').onclick = async () => {
+      const lines = $('#qat').value.split(/\n+/).map((x) => x.trim()).filter(Boolean);
+      if (!lines.length) return;
+      $('#qabulkgo').disabled = true; let n = 0;
+      for (const line of lines.slice(0, 200)) {
+        const c = parseContact(line);
+        if (!c) { log('bad', `✕ ${esc(line.slice(0, 60))} — ${esc(t.noNumber)}`); continue; }
+        if (await save(c.name, c.phone, $('#qas').value)) n++;
+      }
+      $('#qabulkgo').disabled = false; bindLog();
+      toast(t.bulkDone(n, lines.length)); if (n) { $('#qat').value = ''; await refresh({ quiet: true }); }
     };
   }
 
