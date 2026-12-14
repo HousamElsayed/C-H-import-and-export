@@ -126,3 +126,6 @@ staff.forEach((s) => { s.can_see_previous = s.role === 'admin' && s.email === 'a
 
 // --- v5: owner account (only owners erase patients / manage admins)
 staff.forEach((s) => { s.is_owner = s.email === 'admin@clinic.test'; });
+
+// --- v6: verified backup emails (everyone except the first-login test account)
+staff.forEach((s) => { if (s.user_id !== NEWBIE) { s.backup_email = 'backup@example.com'; s.backup_email_at = '2026-12-01T00:00:00Z'; } });

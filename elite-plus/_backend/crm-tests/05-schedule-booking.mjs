@@ -10,7 +10,7 @@ const SB = 'https://wrkotkzgdzlpbbsgcoug.supabase.co';
 const calls = []; const errors = [];
 const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
 const jwt = (sub, email) => `${b64({ alg: 'HS256', typ: 'JWT' })}.${b64({ sub, email, role: 'authenticated', aud: 'authenticated', exp: Math.floor(Date.now() / 1000) + 3600 })}.sig`;
-let who = M.ADMIN;
+let who = M.ADMIN; let MAILER = true;
 async function mock(route) {
   const req = route.request(); const u = new URL(req.url()); const p = u.pathname; const m = req.method();
   const body = (() => { try { return req.postDataJSON(); } catch { return null; } })();
@@ -22,10 +22,15 @@ async function mock(route) {
   if (p === '/auth/v1/logout') return route.fulfill({ status: 204 });
   if (p.startsWith('/storage/')) return json([]);
   if (p === '/functions/v1/crm-daily' && body?.action === 'feedback') { FB.unshift({ id: 'f' + Date.now(), created_at: new Date().toISOString(), author_name: 'X', role: 'coordinator', page: body.page, body: body.body, done_at: null }); return json({ ok: true, sent: true }); }
-  if (p === '/functions/v1/crm-admin' && body?.action === 'set_my_email') {
+  if (p === '/functions/v1/crm-admin' && body?.action === 'backup_start') {
     if (/@eliteplusclinic\.com$/.test(body.email)) return json({ error: 'PERSONAL_EMAIL_REQUIRED' }, 400);
-    const me = M.staff.find((x) => x.user_id === who); me.email = body.email; return json({ ok: true, email: body.email });
+    const me = M.staff.find((x) => x.user_id === who); me.backup_email = body.email; me.backup_email_at = null; return json({ ok: true, mailer: MAILER });
   }
+  if (p === '/functions/v1/crm-admin' && body?.action === 'backup_confirm') {
+    if (body.code !== '123456') return json({ error: 'BAD_CODE' }, 400);
+    M.staff.find((x) => x.user_id === who).backup_email_at = new Date().toISOString(); return json({ ok: true });
+  }
+  if (p === '/functions/v1/crm-admin' && body?.action === 'recover_backup') return json({ ok: true });
   if (p.startsWith('/functions/')) return json({ ok: true });
   const t = p.replace('/rest/v1/', '');
   if (t === 'staff') return json(M.staff.filter((s) => u.searchParams.get('user_id') === 'eq.' + s.user_id));
@@ -205,23 +210,57 @@ await pg.click('[data-view="clients"]'); await pg.click('#addBtn'); await pg.wai
 check(await pg.locator('#alb').count() === 0, 'admin: one live team → no team selector');
 await pg.close();
 
-// ---------- first login: personal email step ----------
+// ---------- first login: backup personal email (clinic email stays the login) ----------
+const hanife = M.staff.find((x) => x.user_id === M.NEWBIE);
 pg = await page(1366, 860, 'ar');
 await pg.goto(BASE); await pg.waitForSelector('#login'); await pg.fill('#em', 'hanife@eliteplusclinic.com'); await pg.fill('#pw', 'Correct-pass-1'); await pg.click('#login button[type=submit]');
-await pg.waitForSelector('#esf');
-check(await pg.locator('.tabs').count() === 0, 'email step blocks the CRM until confirmed');
-await shot(pg, '62-email-step-ar');
-await pg.fill('#esm', 'hanife@eliteplusclinic.com'); await pg.click('#esf button[type=submit]'); await pg.waitForTimeout(300);
-check((await pg.textContent('#eserr')).length > 5, 'clinic address refused: ' + await pg.textContent('#eserr'));
-await pg.fill('#esm', 'Hanife.Personal@Gmail.com'); await pg.click('#esf button[type=submit]'); await pg.waitForSelector('#esdone');
+await pg.waitForSelector('#bkf');
+check(await pg.locator('.tabs').count() === 0, 'backup-email step shown before the CRM (mailbox check off)');
+await shot(pg, '62-backup-email-ar');
+await pg.fill('#bkm', 'hanife@eliteplusclinic.com'); await pg.click('#bkf button[type=submit]'); await pg.waitForTimeout(300);
+check((await pg.textContent('#bkerr')).length > 5, 'clinic address refused as backup: ' + await pg.textContent('#bkerr'));
+await pg.fill('#bkm', 'Hanife.Personal@Gmail.com'); await pg.click('#bkf button[type=submit]'); await pg.waitForSelector('#bcf');
+check(last('crm-admin')?.body?.email === 'hanife.personal@gmail.com', 'backup_start with the personal email (lower-cased)');
+await shot(pg, '63-backup-code-ar');
+await pg.fill('#bcode', '000000'); await pg.click('#bcf button[type=submit]'); await pg.waitForTimeout(300);
+check((await pg.textContent('#bcerr')).length > 3, 'wrong code refused');
+await pg.fill('#bcode', '123456'); await pg.click('#bcf button[type=submit]'); await pg.waitForSelector('.tabs');
+check(!!hanife.backup_email_at, 'right code → backup confirmed, CRM opens');
+await pg.close();
+
+// mail service not configured yet: the address is saved and the CRM opens
+Object.assign(hanife, { backup_email: null, backup_email_at: null }); MAILER = false;
+pg = await page(1366, 860, 'ar');
+await pg.goto(BASE); await pg.waitForSelector('#login'); await pg.fill('#em', 'hanife@eliteplusclinic.com'); await pg.fill('#pw', 'Correct-pass-1'); await pg.click('#login button[type=submit]');
+await pg.waitForSelector('#bkf'); await pg.fill('#bkm', 'hanife.p@gmail.com'); await pg.click('#bkf button[type=submit]'); await pg.waitForSelector('.tabs');
+check(hanife.backup_email === 'hanife.p@gmail.com' && !hanife.backup_email_at, 'no mail server: backup saved unverified, no lock-out');
+await pg.close();
+MAILER = true; hanife.backup_email_at = new Date().toISOString();
+
+// clinic mailbox check switched on (config.mailboxConfirm = true)
+hanife.personal_email_at = null;
+pg = await page(1366, 860, 'ar');
+await pg.route('**/assets/config.js*', async (r) => { const res = await r.fetch(); const txt = (await res.text()).replace('mailboxConfirm: false', 'mailboxConfirm: true'); r.fulfill({ response: res, body: txt }); });
+await pg.goto(BASE); await pg.waitForSelector('#login'); await pg.fill('#em', 'hanife@eliteplusclinic.com'); await pg.fill('#pw', 'Correct-pass-1'); await pg.click('#login button[type=submit]');
+await pg.waitForSelector('#essend');
+check((await pg.textContent('.auth__card')).includes('hanife@eliteplusclinic.com'), 'mailbox step shows the clinic login email');
+await pg.click('#essend'); await pg.waitForSelector('#esdone');
 const otp = calls.filter((c) => c.p === 'otp').pop();
-check(otp?.body.email === 'hanife.personal@gmail.com' && otp.body.create_user === false, 'one-time link requested for the new email, no sign-up ' + JSON.stringify(otp?.body));
-await shot(pg, '63-email-sent-ar');
+check(otp?.body.email === 'hanife@eliteplusclinic.com' && otp.body.create_user === false, 'one-time link to the clinic mailbox, no sign-up ' + JSON.stringify(otp?.body));
 await pg.click('#esdone'); await pg.waitForTimeout(300);
 check((await pg.textContent('#eserr')).length > 5, 'continue refused until link opened');
-M.staff.find((x) => x.user_id === M.NEWBIE).personal_email_at = new Date().toISOString();
+hanife.personal_email_at = new Date().toISOString();
 await pg.click('#esdone'); await pg.waitForSelector('.tabs');
-check(true, 'after confirmation the CRM opens');
+check(true, 'after the clinic mailbox is confirmed the CRM opens');
+await pg.close();
+
+// forgot password → backup email
+pg = await page(1366, 860, 'ar');
+await pg.goto(BASE); await pg.waitForSelector('#login'); await pg.click('#forgot').catch(() => {}); await pg.waitForSelector('#fg');
+await pg.fill('#fem', 'hanife@eliteplusclinic.com'); await pg.click('#fgbackup'); await pg.waitForTimeout(400);
+check(last('crm-admin')?.body?.action === 'recover_backup' && last('crm-admin').body.email === 'hanife@eliteplusclinic.com', 'reset link to backup email requested');
+check(await pg.isVisible('#fgok'), 'neutral confirmation shown');
+await shot(pg, '64-forgot-backup-ar');
 await pg.close();
 
 // ---------- team: schedule right ----------

@@ -6,4 +6,6 @@ window.CRM_CONFIG = {
   slaMinutes: 60,
   currency: 'EGP',
   refreshSeconds: 60,
+  // true once every clinic mailbox (Zoho) exists: first login then proves the mailbox with a one-time link.
+  mailboxConfirm: false,
 };

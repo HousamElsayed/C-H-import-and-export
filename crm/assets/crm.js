@@ -198,12 +198,20 @@
       <div class="auth__ok" id="fgok" role="status" hidden></div><p class="form-err" id="fgerr" role="alert"></p>
       <div class="field"><label for="fem">${esc(t.email)}</label><input class="input ltr" id="fem" type="email" autocomplete="username" required dir="ltr" value="${esc(prefill)}"></div>
       <button class="btn btn--primary" type="submit" style="width:100%">${esc(t.resetSend)}</button>
+      <button class="btn btn--ghost" type="button" id="fgbackup" style="width:100%;margin-top:8px">${esc(t.resetBackup)}</button>
       <button class="auth__link" type="button" id="fgback">${esc(t.back)}</button>
       <button class="auth__lang" type="button" id="authLang">${esc(L().otherName)}</button>
     </form></main>`;
     $('#authLang').onclick = () => { toggleLang(); renderForgot($('#fem')?.value || prefill); };
     $('#fgback').onclick = () => renderLogin();
     $('#fem').focus();
+    $('#fgbackup').onclick = async () => {
+      const email = $('#fem').value.trim().toLowerCase();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { $('#fgerr').textContent = L().errors.BAD_EMAIL; return; }
+      $('#fgbackup').disabled = true; $('#fgerr').textContent = '';
+      try { await adminCall({ action: 'recover_backup', email }); } catch { /* same answer either way */ }
+      $('#fgok').hidden = false; $('#fgok').textContent = t.resetBackupSent; $('#fgbackup').hidden = true;
+    };
     $('#fg').onsubmit = async (e) => {
       e.preventDefault();
       const email = $('#fem').value.trim();
@@ -224,13 +232,19 @@
     S.me = me;
     if (!TABS().includes(S.view)) S.view = TABS()[0];
     if (me.must_change_password || RECOVERY) return renderPassword(true, RECOVERY);
-    if (!me.personal_email_at) {
-      // Came back through the one-time link? That proves the email; otherwise ask for it.
+    if (C.mailboxConfirm && !me.personal_email_at) {
+      // Came back through the one-time link sent to the clinic mailbox? That proves it; otherwise send the link.
       const { data: ok } = await sb.rpc('crm_email_verified');
       if (!ok) return renderEmailStep();
       if (/type=magiclink/.test(location.hash)) history.replaceState(null, '', location.pathname);
       toast(L().emailStep.done);
       return afterLogin(session);
+    }
+    if (!me.backup_email_at && !S.backupLater) {
+      if (!me.backup_email) return renderBackupStep();
+      // Saved earlier but not verified yet (e.g. before the mail server was ready): send a code now if mail works.
+      try { const r = await adminCall({ action: 'backup_start', email: me.backup_email }); if (r?.mailer) return renderBackupStep(me.backup_email); } catch { /* ask later */ }
+      S.backupLater = true;
     }
     $('#app').innerHTML = '<div class="boot"><img src="assets/img/logo-mark.svg" alt="" width="56" height="56"></div>';
     try { await loadAll(); } catch (e) { toast(await errText(e), true); }
@@ -238,43 +252,75 @@
     renderShell(); renderView(); startTimers();
   }
 
-  // First-time setup, step 2: the person's own email becomes their login and is proven with a one-time sign-in link.
+  // First-time setup, step 2: prove the clinic mailbox (the login email, e.g. habiba@eliteplusclinic.com) with a one-time link.
   function renderEmailStep(sentTo = null) {
     const t = L().emailStep;
+    const login = S.user?.email || S.me?.email || '';
     const card = (inner) => { $('#app').innerHTML = `<main class="auth"><div class="auth__card"><img class="auth__logo" src="assets/img/logo-navy.svg" alt="Elite+" width="180" height="54">${inner}<button class="linkbtn auth__link" type="button" id="eslogout">${esc(L().login.logout)}</button></div></main>`; $('#eslogout').onclick = () => sb.auth.signOut(); };
-    const send = async (email) => {
-      const { error } = await sb.auth.signInWithOtp({ email, options: { shouldCreateUser: false, emailRedirectTo: location.origin + location.pathname } });
+    const send = async () => {
+      const { error } = await sb.auth.signInWithOtp({ email: login, options: { shouldCreateUser: false, emailRedirectTo: location.origin + location.pathname } });
       return error;
     };
     if (!sentTo) {
-      card(`<h1>${esc(t.title)}</h1><p class="muted">${esc(t.sub)}</p>
-        <form id="esf" novalidate><div class="field"><label for="esm">${esc(t.label)}</label><input class="input ltr" id="esm" type="email" dir="ltr" autocomplete="email" placeholder="name@gmail.com"><span class="hint">${esc(t.hint)}</span></div>
-        <p class="form-err" id="eserr" role="alert"></p><button class="btn btn--primary" type="submit" style="width:100%">${esc(t.send)}</button></form>`);
-      $('#esm').focus();
-      $('#esf').onsubmit = async (e) => {
-        e.preventDefault(); const btn = $('#esf button[type=submit]'); $('#eserr').textContent = '';
-        const email = $('#esm').value.trim().toLowerCase();
-        if (!/^[^\s@]+@[^\s@]+\.[A-Za-z]{2,}$/.test(email)) { $('#eserr').textContent = L().errors.BAD_EMAIL; return; }
-        btn.disabled = true;
-        try { await adminCall({ action: 'set_my_email', email }); } catch (err) { btn.disabled = false; $('#eserr').textContent = await errText(err); return; }
-        const err = await send(email);
-        btn.disabled = false;
+      card(`<h1>${esc(t.title)}</h1><p class="muted">${esc(t.sub)}</p><div class="field"><span class="k">${esc(t.label)}</span><div class="input ltr" style="background:var(--surface-2)">${esc(login)}</div></div>
+        <p class="form-err" id="eserr" role="alert"></p><button class="btn btn--primary" type="button" id="essend" style="width:100%">${esc(t.send)}</button>`);
+      $('#essend').onclick = async () => {
+        $('#essend').disabled = true; const err = await send(); $('#essend').disabled = false;
         if (err) { $('#eserr').textContent = /rate|seconds|too many/i.test(err.message || '') ? L().login.resetWait : await errText(err); return; }
-        S.me.email = email; renderEmailStep(email);
+        renderEmailStep(login);
       };
       return;
     }
     card(`<h1>${esc(t.sentTitle)}</h1><p>${esc(t.sentSub(sentTo))}</p>
       <p class="auth__ok">${esc(t.sentNote)}</p><p class="form-err" id="eserr" role="alert"></p>
       <button class="btn btn--primary" type="button" id="esdone" style="width:100%">${esc(t.confirmed)}</button>
-      <div class="toolbar" style="margin-top:10px;justify-content:space-between"><button class="btn btn--ghost btn--sm" type="button" id="esagain">${esc(t.resend)}</button><button class="btn btn--ghost btn--sm" type="button" id="eschange">${esc(t.change)}</button></div>`);
+      <div class="toolbar" style="margin-top:10px;justify-content:center"><button class="btn btn--ghost btn--sm" type="button" id="esagain">${esc(t.resend)}</button></div>`);
     $('#esdone').onclick = async () => {
       const { data: me } = await sb.from('staff').select('*').eq('user_id', S.user.id).maybeSingle();
       if (me?.personal_email_at) { const { data } = await sb.auth.getSession(); return afterLogin(data.session); }
       $('#eserr').textContent = t.notYet;
     };
-    $('#esagain').onclick = async () => { const err = await send(sentTo); $('#eserr').textContent = err ? (/rate|seconds|too many/i.test(err.message || '') ? L().login.resetWait : L().errors.generic) : t.resent; };
-    $('#eschange').onclick = () => renderEmailStep();
+    $('#esagain').onclick = async () => { const err = await send(); $('#eserr').textContent = err ? (/rate|seconds|too many/i.test(err.message || '') ? L().login.resetWait : L().errors.generic) : t.resent; };
+  }
+
+  // First-time setup, step 3: a personal BACKUP email (Gmail / Outlook…), verified with a 6-digit code.
+  // Used only for "send the reset link to my backup email" when the clinic mailbox cannot be opened.
+  function renderBackupStep(codeSentTo = null) {
+    const t = L().backup;
+    const card = (inner) => { $('#app').innerHTML = `<main class="auth"><div class="auth__card"><img class="auth__logo" src="assets/img/logo-navy.svg" alt="Elite+" width="180" height="54">${inner}<button class="linkbtn auth__link" type="button" id="bklater">${esc(t.later)}</button></div></main>`;
+      $('#bklater').onclick = async () => { S.backupLater = true; const { data } = await sb.auth.getSession(); afterLogin(data.session); }; };
+    const go = async () => { const { data } = await sb.auth.getSession(); return afterLogin(data.session); };
+    if (!codeSentTo) {
+      card(`<h1>${esc(t.title)}</h1><p class="muted">${esc(t.sub)}</p>
+        <form id="bkf" novalidate><div class="field"><label for="bkm">${esc(t.label)}</label><input class="input ltr" id="bkm" type="email" dir="ltr" autocomplete="email" placeholder="name@gmail.com" value="${esc(S.me?.backup_email || '')}"><span class="hint">${esc(t.hint)}</span></div>
+        <p class="form-err" id="bkerr" role="alert"></p><button class="btn btn--primary" type="submit" style="width:100%">${esc(t.send)}</button></form>`);
+      $('#bkm').focus();
+      $('#bkf').onsubmit = async (e) => {
+        e.preventDefault(); const btn = $('#bkf button[type=submit]'); $('#bkerr').textContent = '';
+        const email = $('#bkm').value.trim().toLowerCase();
+        if (!/^[^\s@]+@[^\s@]+\.[A-Za-z]{2,}$/.test(email)) { $('#bkerr').textContent = L().errors.BAD_EMAIL; return; }
+        btn.disabled = true;
+        let r; try { r = await adminCall({ action: 'backup_start', email }); } catch (err) { btn.disabled = false; $('#bkerr').textContent = await errText(err); return; }
+        S.me.backup_email = email;
+        if (!r?.mailer) { S.backupLater = true; toast(t.savedLater); return go(); }
+        renderBackupStep(email);
+      };
+      return;
+    }
+    card(`<h1>${esc(t.codeTitle)}</h1><p>${esc(t.codeSub(codeSentTo))}</p>
+      <form id="bcf" novalidate><div class="field"><label for="bcode">${esc(t.codeLabel)}</label><input class="input ltr tnum" id="bcode" inputmode="numeric" autocomplete="one-time-code" maxlength="6" dir="ltr" style="font-size:1.4rem;letter-spacing:.4em;text-align:center"></div>
+      <p class="form-err" id="bcerr" role="alert"></p><button class="btn btn--primary" type="submit" style="width:100%">${esc(t.confirm)}</button></form>
+      <div class="toolbar" style="margin-top:10px;justify-content:space-between"><button class="btn btn--ghost btn--sm" type="button" id="bcagain">${esc(t.resend)}</button><button class="btn btn--ghost btn--sm" type="button" id="bcchange">${esc(t.change)}</button></div>`);
+    $('#bcode').focus();
+    $('#bcf').onsubmit = async (e) => {
+      e.preventDefault(); $('#bcerr').textContent = '';
+      const code = $('#bcode').value.replace(/\D/g, '');
+      if (code.length !== 6) { $('#bcerr').textContent = L().errors.BAD_CODE; return; }
+      try { await adminCall({ action: 'backup_confirm', code }); } catch (err) { $('#bcerr').textContent = await errText(err); return; }
+      toast(t.done); return go();
+    };
+    $('#bcagain').onclick = async () => { try { await adminCall({ action: 'backup_start', email: codeSentTo }); $('#bcerr').textContent = t.resent; } catch (err) { $('#bcerr').textContent = await errText(err); } };
+    $('#bcchange').onclick = () => renderBackupStep();
   }
 
   const pwOk = (p) => p.length >= 10 && /[A-Za-z]/.test(p) && /\d/.test(p);
@@ -859,7 +905,7 @@
     const t = L().teamView;
     return { title: t.title, sub: t.sub, actions: `<button class="btn btn--primary btn--sm" id="newStaff">+ ${esc(t.add)}</button>`,
       bind: () => { $('#newStaff').onclick = () => openStaff(null); },
-      body: () => `<div class="tablewrap"><table><thead><tr><th>${esc(t.name)}</th><th>${esc(t.email)}</th><th>${esc(t.role)}</th><th>${esc(t.branch)}</th><th>${esc(t.active)}</th></tr></thead><tbody>${S.staff.map((s) => `<tr data-staff="${s.user_id}"><td><span class="avatar">${esc(initials(s.full_name || s.email))}</span> <b>${esc(s.full_name || '—')}</b>${s.can_schedule ? ` <span class="chip">📅 ${esc(t.schedBadge)}</span>` : ''}${s.email_verified === false ? ` <span class="chip">✉ ${esc(t.emailPending)}</span>` : ''}${s.user_id === S.me.user_id ? ` <span class="chip">${esc(L().common.you)}</span>` : ''}</td><td class="ltr">${esc(s.email || '')}</td><td>${esc(L().roles[s.role])}</td><td>${esc(s.branch ? L().clinicShort[s.branch] : t.allBranches)}</td><td>${s.active ? `<span class="good">${esc(t.active)}</span>` : `<span class="bad">${esc(t.inactive)}</span>`}</td></tr>`).join('')}</tbody></table></div>`,
+      body: () => `<div class="tablewrap"><table><thead><tr><th>${esc(t.name)}</th><th>${esc(t.email)}</th><th>${esc(t.role)}</th><th>${esc(t.branch)}</th><th>${esc(t.active)}</th></tr></thead><tbody>${S.staff.map((s) => `<tr data-staff="${s.user_id}"><td><span class="avatar">${esc(initials(s.full_name || s.email))}</span> <b>${esc(s.full_name || '—')}</b>${s.can_schedule ? ` <span class="chip">📅 ${esc(t.schedBadge)}</span>` : ''}${C.mailboxConfirm && s.email_verified === false ? ` <span class="chip">✉ ${esc(t.emailPending)}</span>` : ''}${s.user_id === S.me.user_id ? ` <span class="chip">${esc(L().common.you)}</span>` : ''}</td><td class="ltr">${esc(s.email || '')}${isAdmin() ? `<div class="muted" style="font-size:.8rem">🔑 ${s.backup_email ? `${esc(s.backup_email)}${s.backup_verified ? ' ✓' : ` (${esc(t.backupUnverified)})`}` : esc(t.noBackup)}</div>` : ''}</td><td>${esc(L().roles[s.role])}</td><td>${esc(s.branch ? L().clinicShort[s.branch] : t.allBranches)}</td><td>${s.active ? `<span class="good">${esc(t.active)}</span>` : `<span class="bad">${esc(t.inactive)}</span>`}</td></tr>`).join('')}</tbody></table></div>`,
       bindBody: () => { $$('#vbody [data-staff]').forEach((el) => { el.onclick = () => openStaff(S.staff.find((s) => s.user_id === el.dataset.staff)); }); } };
   };
   async function adminCall(body) {

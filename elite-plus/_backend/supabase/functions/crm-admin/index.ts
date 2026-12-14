@@ -1,23 +1,52 @@
 // Supabase Edge Function: POST /functions/v1/crm-admin — staff accounts for the Elite+ CRM.
-// Actions (caller must be an active admin, except set_my_email):
+// Actions (caller must be an active admin, except backup_start, backup_confirm and the public recover_backup):
 //   create         {email, full_name, role, branch, phone}  → {user_id, temp_password}
 //   update         {user_id, full_name?, role?, branch?, phone?, active?, email?}
 //   reset_password {user_id}                                  → {temp_password}
 //   erase_patient  {lead_id, reason?}  → deletes the patient's files and every record of them (same lead id, or the
 //                  same phone number), then logs only the date, who erased and how many records/files.
-//   set_my_email   {email}  (any active staff, first-time setup only: personal_email_at is null) → login email becomes
-//                  the person's own; the CRM then emails a one-time sign-in link and crm_email_verified() records the proof.
+//   backup_start   {email}  (any active staff) → saves a personal BACKUP email and sends it a 6-digit code (Zoho SMTP).
+//                  Without SMTP settings the address is saved unverified and {mailer:false} is returned.
+//   backup_confirm {code}   (any active staff) → the backup email is verified (5 tries, 15 minutes).
+//   recover_backup {email}  (PUBLIC, no session) → if that login has a verified backup email, a password-reset link is
+//                  sent there. Always answers {ok:true}, so it never reveals which emails exist. Max one per 10 minutes.
+// Logins are the clinic mailboxes (…@eliteplusclinic.com); the CRM proves the mailbox with a one-time link.
+// SMTP env (function secrets): SMTP_HOST (default smtp.zoho.com), SMTP_PORT (465), SMTP_USER, SMTP_PASS, MAIL_FROM, CRM_URL.
 // Owner accounts (staff.is_owner, set only in the database): only an owner may create / change / reset another admin,
 // grant can_schedule or can_see_previous (also to themselves), or erase a patient. Other admins manage non-admin staff.
 // Bootstrap: while NO active admin exists, a request carrying header x-bootstrap = Vault secret 'crm_bootstrap_token' may
 // create the first admin. It switches itself off as soon as one admin exists.
 // Deploy with verify_jwt = false: the function verifies the caller's session itself (publishable keys are not JWTs).
 import { createClient } from 'jsr:@supabase/supabase-js@2';
+import nodemailer from 'npm:nodemailer@6.9.16';
 
 const env = (k: string) => Deno.env.get(k) ?? '';
 const db = createClient(env('SUPABASE_URL'), env('SUPABASE_SERVICE_ROLE_KEY'), { auth: { persistSession: false } });
 const ORIGINS = (env('CRM_ALLOWED_ORIGINS') || env('ALLOWED_ORIGINS')).split(',').map((s) => s.trim()).filter(Boolean);
 const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,190}\.[A-Za-z]{2,24}$/;
+const CLINIC_DOMAIN = /@eliteplusclinic\.com$/i;
+const CRM_URL = env('CRM_URL') || 'https://crm.eliteplusclinic.com/';
+
+// Mail through the clinic's Zoho account (port 465, TLS). Returns false when SMTP is not configured yet.
+const mailerOn = () => Boolean(env('SMTP_USER') && env('SMTP_PASS'));
+async function sendMail(to: string, subject: string, text: string, html: string) {
+  if (!mailerOn()) return false;
+  const t = nodemailer.createTransport({ host: env('SMTP_HOST') || 'smtp.zoho.com', port: Number(env('SMTP_PORT') || 465), secure: true,
+    auth: { user: env('SMTP_USER'), pass: env('SMTP_PASS') } });
+  await t.sendMail({ from: env('MAIL_FROM') || `Elite+ CRM <${env('SMTP_USER')}>`, to, subject, text, html });
+  return true;
+}
+const mailHtml = (lines: string[], button?: { href: string; label: string }) =>
+  `<div style="font-family:Arial,sans-serif;max-width:520px;margin:auto;padding:24px;color:#0b1f30;text-align:center">` +
+  `<p style="font-size:20px;font-weight:700;color:#073251;margin:0 0 16px">Elite+ CRM</p>` +
+  lines.map((l) => `<p style="font-size:15px;line-height:1.7;margin:0 0 10px">${l}</p>`).join('') +
+  (button ? `<p style="margin:22px 0"><a href="${button.href}" style="background:#f59345;color:#fff;text-decoration:none;padding:12px 26px;border-radius:10px;font-weight:700;display:inline-block">${button.label}</a></p>` : '') +
+  `<p style="font-size:12px;color:#6b7c8b;margin-top:20px">If you did not ask for this, ignore this email. · لو مطلبتش ده، تجاهل الرسالة.</p></div>`;
+async function sha256(s: string) {
+  const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s));
+  return Array.from(new Uint8Array(b), (x) => x.toString(16).padStart(2, '0')).join('');
+}
+const sixDigits = () => String(crypto.getRandomValues(new Uint32Array(1))[0] % 1_000_000).padStart(6, '0');
 
 function cors(origin: string | null) {
   const ok = origin && ORIGINS.includes(origin);
@@ -75,6 +104,27 @@ Deno.serve(async (req) => {
   try { body = await req.json(); } catch { return json(h, 400, { error: 'BAD_JSON' }); }
   const action = String(body.action ?? '');
 
+  // Public: "send the reset link to my backup email". Same answer whatever happens (no account discovery).
+  if (action === 'recover_backup') {
+    const login = String(body.email ?? '').trim().toLowerCase();
+    if (EMAIL.test(login) && mailerOn()) {
+      const { data: s } = await db.from('staff').select('user_id, active, backup_email, backup_email_at, recover_sent_at').eq('email', login).maybeSingle();
+      const recent = s?.recover_sent_at && Date.now() - Date.parse(s.recover_sent_at) < 10 * 60e3;
+      if (s?.active && s.backup_email && s.backup_email_at && !recent) {
+        await db.from('staff').update({ recover_sent_at: new Date().toISOString() }).eq('user_id', s.user_id);
+        const { data: link } = await db.auth.admin.generateLink({ type: 'recovery', email: login, options: { redirectTo: CRM_URL } });
+        const href = link?.properties?.action_link;
+        if (href) {
+          await sendMail(s.backup_email, 'Elite+ CRM — reset your password · إعادة تعيين كلمة المرور',
+            `Reset your Elite+ CRM password (${login}): ${href}\nThe link works once and expires in 1 hour.`,
+            mailHtml([`طلب إعادة تعيين كلمة المرور لحساب <b dir="ltr">${login}</b>.`, `Password reset for <b>${login}</b>.`, 'الرابط يعمل مرة واحدة وينتهي خلال ساعة · The link works once and expires in 1 hour.'],
+              { href, label: 'Reset password · تغيير كلمة المرور' })).catch((e) => console.error(JSON.stringify({ level: 'error', msg: 'recover mail failed', err: String(e) })));
+        }
+      }
+    }
+    return json(h, 200, { ok: true });
+  }
+
   // Who is calling?
   let callerId: string | null = null;
   let isOwner = false;
@@ -92,20 +142,43 @@ Deno.serve(async (req) => {
 
   if (!bootstrap) {
     if (!callerId) return json(h, 401, { error: 'UNAUTHENTICATED' });
-    const { data: me } = await db.from('staff').select('role, active, email, personal_email_at, is_owner').eq('user_id', callerId).maybeSingle();
+    const { data: me } = await db.from('staff').select('role, active, email, is_owner').eq('user_id', callerId).maybeSingle();
     if (!me || !me.active) return json(h, 403, { error: 'FORBIDDEN' });
-    if (action === 'set_my_email') {
-      if (me.personal_email_at) return json(h, 403, { error: 'ALREADY_VERIFIED' });
+    if (action === 'backup_start') {
       const email = String(body.email ?? '').trim().toLowerCase();
       if (!EMAIL.test(email)) return json(h, 400, { error: 'BAD_EMAIL' });
-      if (/@eliteplusclinic\.com$/.test(email)) return json(h, 400, { error: 'PERSONAL_EMAIL_REQUIRED' });  // temporary logins live here
-      if (email !== String(me.email ?? '').toLowerCase()) {
-        const { error: ee } = await db.auth.admin.updateUserById(callerId, { email, email_confirm: true });
-        if (ee) return json(h, 409, { error: /already|exists|registered/i.test(ee.message) ? 'EMAIL_EXISTS' : 'UPDATE_FAILED' });
-        const { error: e2 } = await db.from('staff').update({ email }).eq('user_id', callerId);
-        if (e2) return json(h, 500, { error: 'UPDATE_FAILED' });
+      if (CLINIC_DOMAIN.test(email)) return json(h, 400, { error: 'PERSONAL_EMAIL_REQUIRED' });  // the backup must be outside the clinic
+      if (!mailerOn()) {
+        await db.from('staff').update({ backup_email: email, backup_email_at: null }).eq('user_id', callerId);
+        return json(h, 200, { ok: true, mailer: false });
       }
-      return json(h, 200, { ok: true, email });
+      const { data: prev } = await db.from('staff_codes').select('sent_count, window_at').eq('user_id', callerId).maybeSingle();
+      const inWindow = prev && Date.now() - Date.parse(prev.window_at) < 3600e3;
+      if (inWindow && prev.sent_count >= 5) return json(h, 429, { error: 'RATE_LIMITED' });
+      const code = sixDigits();
+      await db.from('staff_codes').upsert({ user_id: callerId, code_hash: await sha256(`${callerId}:${code}`), expires_at: new Date(Date.now() + 15 * 60e3).toISOString(),
+        tries: 0, sent_count: inWindow ? prev.sent_count + 1 : 1, window_at: inWindow ? prev.window_at : new Date().toISOString() });
+      await db.from('staff').update({ backup_email: email, backup_email_at: null }).eq('user_id', callerId);
+      try {
+        await sendMail(email, `Elite+ CRM — ${code}`, `Your Elite+ CRM backup email code: ${code} (valid 15 minutes).`,
+          mailHtml(['كود تأكيد الإيميل الاحتياطي لحسابك في Elite+ CRM:', `<span dir="ltr" style="font-size:30px;letter-spacing:8px;font-weight:700;color:#073251">${code}</span>`, 'صالح لمدة 15 دقيقة · Valid for 15 minutes.']));
+      } catch (e) {
+        console.error(JSON.stringify({ level: 'error', msg: 'code mail failed', err: String(e) }));
+        return json(h, 502, { error: 'MAIL_FAILED' });
+      }
+      return json(h, 200, { ok: true, mailer: true });
+    }
+    if (action === 'backup_confirm') {
+      const code = String(body.code ?? '').replace(/\D/g, '');
+      const { data: row } = await db.from('staff_codes').select('code_hash, expires_at, tries').eq('user_id', callerId).maybeSingle();
+      if (!row || Date.parse(row.expires_at) < Date.now() || row.tries >= 5) return json(h, 400, { error: 'CODE_EXPIRED' });
+      if (code.length !== 6 || (await sha256(`${callerId}:${code}`)) !== row.code_hash) {
+        await db.from('staff_codes').update({ tries: row.tries + 1 }).eq('user_id', callerId);
+        return json(h, 400, { error: 'BAD_CODE' });
+      }
+      await db.from('staff').update({ backup_email_at: new Date().toISOString() }).eq('user_id', callerId);
+      await db.from('staff_codes').delete().eq('user_id', callerId);
+      return json(h, 200, { ok: true });
     }
     if (me.role !== 'admin') return json(h, 403, { error: 'FORBIDDEN' });
     isOwner = me.is_owner === true;

@@ -99,7 +99,7 @@ const last = (name) => [...calls].reverse().find((c) => c.p.endsWith(name));
 let pg;
 // ---------- data for this suite ----------
 const AHMED = '88888888-8888-4888-8888-888888888888';
-M.staff.push({ user_id: AHMED, email: 'ahmed.personal@gmail.com', full_name: 'Dr. Ahmed Hegazy', role: 'admin', branch: null, active: true, must_change_password: false, personal_email_at: '2026-12-01T00:00:00Z', can_schedule: true, can_see_previous: true, telegram_chat_id: null });
+M.staff.push({ user_id: AHMED, email: 'ahmed.personal@gmail.com', full_name: 'Dr. Ahmed Hegazy', role: 'admin', branch: null, active: true, must_change_password: false, personal_email_at: '2026-12-01T00:00:00Z', backup_email_at: '2026-12-01T00:00:00Z', can_schedule: true, can_see_previous: true, telegram_chat_id: null });
 M.staff.find((x) => x.user_id === M.DOC).can_schedule = false;
 const L0 = M.leads.find((l) => l.branch === 'egypt' && l.status === 'new');
 Object.assign(L0, { name: 'Karim Lead', profile_at: null, review_status: null, answers: {}, category: null, service: null, window_start: new Date(Date.now() - 80 * 864e5).toISOString() });

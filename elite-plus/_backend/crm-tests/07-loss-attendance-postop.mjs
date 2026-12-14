@@ -103,7 +103,7 @@ const last = (name) => [...calls].reverse().find((c) => c.p.endsWith(name));
 let pg;
 // ---------- data: loss approval, attendance, post-op follow-up ----------
 const AHMED = '88888888-8888-4888-8888-888888888888';
-M.staff.push({ user_id: AHMED, email: 'ahmed.personal@gmail.com', full_name: 'Dr. Ahmed Hegazy', role: 'admin', branch: null, active: true, must_change_password: false, personal_email_at: '2026-12-01T00:00:00Z', can_schedule: true, can_see_previous: true });
+M.staff.push({ user_id: AHMED, email: 'ahmed.personal@gmail.com', full_name: 'Dr. Ahmed Hegazy', role: 'admin', branch: null, active: true, must_change_password: false, personal_email_at: '2026-12-01T00:00:00Z', backup_email_at: '2026-12-01T00:00:00Z', can_schedule: true, can_see_previous: true });
 M.staff.find((x) => x.user_id === M.DOC).can_schedule = false;
 const H = 3600e3, DD = 864e5, iso = (t) => new Date(t).toISOString();
 const ymdLocal = (t) => { const d = new Date(t + 2 * H); return d.toISOString().slice(0, 10); };
