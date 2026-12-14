@@ -58,6 +58,7 @@ function cleanStaff(input: Record<string, unknown>) {
   }
   if ('active' in input) out.active = Boolean(input.active);
   if ('can_schedule' in input) out.can_schedule = Boolean(input.can_schedule);
+  if ('can_see_previous' in input) out.can_see_previous = Boolean(input.can_see_previous);
   return out;
 }
 
@@ -144,7 +145,7 @@ Deno.serve(async (req) => {
     if (action === 'create') {
       const email = String(body.email ?? '').trim().toLowerCase();
       if (!EMAIL.test(email)) return json(h, 400, { error: 'BAD_EMAIL' });
-      const fields = cleanStaff({ full_name: body.full_name, role: body.role ?? 'coordinator', branch: body.branch ?? null, phone: body.phone ?? null, can_schedule: body.can_schedule ?? false });
+      const fields = cleanStaff({ full_name: body.full_name, role: body.role ?? 'coordinator', branch: body.branch ?? null, phone: body.phone ?? null, can_schedule: body.can_schedule ?? false, can_see_previous: body.can_see_previous ?? false });
       // Only admins work across branches; coordinators and doctors belong to exactly one branch.
       if (fields.role !== 'admin' && !fields.branch) return json(h, 400, { error: 'BRANCH_REQUIRED' });
       const password = tempPassword();

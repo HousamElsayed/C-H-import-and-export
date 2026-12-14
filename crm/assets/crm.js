@@ -64,6 +64,8 @@
   const schedLocations = () => myLocations().filter(isBlocks);
   // Only accounts with can_schedule (Dr. Ahmed) may change the doctor's schedule; everyone else sees it read-only.
   const canEditSchedule = () => !!S.me?.can_schedule;
+  // Previous clients (old leads + leads past their 90 days): only the clinic admin and Dr. Ahmed (can_see_previous).
+  const canSeePrevious = () => !!S.me?.can_see_previous;
   const saturdayOf = (ymd) => addDays(ymd, -((dow(ymd) + 1) % 7));
   const clinicTz = (b) => S.clinics.find((c) => c.branch === b)?.timezone || 'Europe/Istanbul';
   const staffById = (id) => S.staff.find((s) => s.user_id === id);
@@ -103,7 +105,8 @@
 
   function slaInfo(l) {
     if (l.status !== 'new' || l.is_partial || l.first_response_at || l.source === 'import') return null;
-    const age = Date.now() - Date.parse(l.created_at); const left = SLA * MIN - age;
+    const since = Math.max(Date.parse(l.created_at), Date.parse(l.window_start || l.created_at));
+    const age = Date.now() - since; const left = SLA * MIN - age;
     if (left > 15 * MIN) return { cls: 'ok', txt: L().lead.dueIn(dur(left)), over: false };
     if (left > 0) return { cls: 'due', txt: L().lead.dueIn(dur(left)), over: false };
     return { cls: 'over', txt: L().lead.overdueBy(dur(-left)), over: true };
@@ -304,7 +307,10 @@
     }
   }
 
-  sb.auth.onAuthStateChange((event) => { if (event === 'SIGNED_OUT') { stopTimers(); renderLogin(); } });
+  sb.auth.onAuthStateChange((event) => {
+    if (event === 'SIGNED_IN') { lastActive = 0; markActive(); }
+    if (event === 'SIGNED_OUT') { stopTimers(); S.user = null; renderLogin(S.idleOut ? L().login.idleOut : undefined); S.idleOut = false; }
+  });
 
   // ---------------------------------------------------------------- data
   // PostgREST returns at most 1000 rows per request → page through (cap 20 000).
@@ -364,7 +370,7 @@
     if (isDoctor()) return [...(hasSched() ? ['schedule'] : []), 'calendar', 'photos', 'requests'];
     const sched = hasSched() ? ['schedule'] : [];
     // The doctor's own account opens on the schedule.
-    return [...(canEditSchedule() ? [...sched, 'cases'] : []), 'overview', 'clients', 'calendar', ...(canEditSchedule() ? [] : sched), 'cold', 'photos', 'inbox', 'campaigns', 'requests', ...(isAdmin() ? ['team', 'settings'] : [])];
+    return [...(canEditSchedule() ? [...sched, 'cases'] : []), 'overview', 'clients', 'calendar', ...(canEditSchedule() ? [] : sched), ...(canSeePrevious() ? ['cold'] : []), 'photos', 'inbox', 'campaigns', 'requests', ...(isAdmin() ? ['team', 'settings'] : [])];
   };
   function renderShell() {
     const t = L();
@@ -809,6 +815,7 @@
           <div class="field"><label for="sbr">${esc(t.branch)}</label><select class="select" id="sbr"><option value="">${esc(t.allBranches)}</option>${liveGroups().map((b) => `<option value="${b}"${groupOf(s?.branch) === b || (!s && b === GROUPS[0]) ? ' selected' : ''}>${esc(L().clinics[b])}</option>`).join('')}</select></div></div>
         <p class="hint" style="margin:-6px 0 12px">${esc(t.branchHint)}</p>
         <label class="chk" style="margin-bottom:4px"><input type="checkbox" id="ssch"${s?.can_schedule ? ' checked' : ''}> 📅 ${esc(t.canSchedule)}</label><p class="hint" style="margin:0 0 12px">${esc(t.canScheduleHint)}</p>
+        <label class="chk" style="margin-bottom:4px"><input type="checkbox" id="sprev"${s?.can_see_previous ? ' checked' : ''}> 🗂 ${esc(t.canPrevious)}</label><p class="hint" style="margin:0 0 12px">${esc(t.canPreviousHint)}</p>
         ${s ? '' : `<div class="field"><label for="sph">${esc(t.phone)}</label><input class="input ltr" id="sph" dir="ltr" placeholder="+20…"></div>`}
         <p class="form-err" id="serr" role="alert"></p>
       </form>
@@ -822,10 +829,10 @@
       try {
         if (s) {
           const newEmail = $('#se').value.trim().toLowerCase();
-          await adminCall({ action: 'update', user_id: s.user_id, full_name: $('#sn').value.trim(), ...(self ? {} : { role: $('#sr').value }), branch: $('#sbr').value || null, can_schedule: $('#ssch').checked, ...(newEmail && newEmail !== (s.email || '').toLowerCase() ? { email: newEmail } : {}) });
+          await adminCall({ action: 'update', user_id: s.user_id, full_name: $('#sn').value.trim(), ...(self ? {} : { role: $('#sr').value }), branch: $('#sbr').value || null, can_schedule: $('#ssch').checked, can_see_previous: $('#sprev').checked, ...(newEmail && newEmail !== (s.email || '').toLowerCase() ? { email: newEmail } : {}) });
           closeModal(); toast(L().common.saved); refresh();
         } else {
-          const r = await adminCall({ action: 'create', email: $('#se').value.trim(), full_name: $('#sn').value.trim(), role: $('#sr').value, branch: $('#sbr').value || null, phone: $('#sph').value.trim() || null, can_schedule: $('#ssch').checked });
+          const r = await adminCall({ action: 'create', email: $('#se').value.trim(), full_name: $('#sn').value.trim(), role: $('#sr').value, branch: $('#sbr').value || null, phone: $('#sph').value.trim() || null, can_schedule: $('#ssch').checked, can_see_previous: $('#sprev').checked });
           await refresh(); showTempPassword(r.temp_password, t.created);
         }
       } catch (err) { $('#serr').textContent = await errText(err); }
@@ -1342,7 +1349,7 @@
   }
   function clientPanel(l) {
     const t = L().review; const sales = !isDoctor();
-    if (l.status === 'cold') return `<div class="panel cp cp--cold"><p>❄ ${esc(L().leadWindow.coldNotice)}</p>${sales ? `<button class="btn btn--navy btn--sm" type="button" id="reactBtn">${esc(L().leadWindow.reactivate)}</button>` : ''}</div>`;
+    if (l.status === 'cold') return `<div class="panel cp cp--cold"><p>❄ ${esc(L().leadWindow.coldNotice)}</p>${sales && canSeePrevious() ? `<button class="btn btn--navy btn--sm" type="button" id="reactBtn">${esc(L().leadWindow.reactivate)}</button>` : ''}</div>`;
     if (['partial', 'spam'].includes(l.status)) return '';
     if (!l.profile_at) return sales ? `<div class="panel cp"><div class="grow"><b>${esc(t.leadOnly)}</b><p class="muted">${esc(t.leadOnlySub)}</p></div><button class="btn btn--primary" type="button" id="profBtn">+ ${esc(t.newClient)}</button></div>` : '';
     const closed = ['lost', 'cold'].includes(l.status);
@@ -1514,17 +1521,56 @@
     }, bindBody: () => { const b = $('#tgFromCases'); if (b) b.onclick = () => openTelegramLink(); } };
   };
 
-  // Cold leads: past their 90-day window, kept for future cold calls.
+  // Previous clients (status 'cold'): old leads imported from Excel and leads past their 90-day window.
+  // The clinic admin / Dr. Ahmed select some and assign them to a sales person, where they appear as new leads.
   VIEWS.cold = () => {
     const t = L().leadWindow;
-    return { title: t.coldTitle, sub: t.coldSub, tools: `<div class="toolbar no-print"><input class="input" id="coldq" placeholder="${esc(L().common.search)}" value="${esc(S.coldQ || '')}" style="max-width:320px"></div>`,
-      bind: () => { $('#coldq').oninput = (e) => { S.coldQ = e.target.value; refreshBody(); }; },
+    if (!S.prevSel) S.prevSel = new Set();
+    const sellers = () => S.staff.filter((x) => x.active && x.role === 'coordinator');
+    return { title: t.coldTitle, sub: t.coldSub,
+      tools: `<div class="toolbar no-print prev-tools"><input class="input" id="coldq" placeholder="${esc(L().common.search)}" value="${esc(S.coldQ || '')}" style="max-width:300px">
+        <span class="grow"></span><span class="chip" id="prevCount"></span>
+        <select class="select" id="prevTo" aria-label="${esc(t.assignTo)}" style="max-width:220px">${sellers().map((x) => `<option value="${x.user_id}">${esc(x.full_name || x.email)}</option>`).join('')}</select>
+        <button class="btn btn--primary btn--sm" type="button" id="prevGo">${esc(t.assignBtn)}</button></div>`,
+      bind: () => {
+        $('#coldq').oninput = (e) => { S.coldQ = e.target.value; refreshBody(); };
+        $('#prevGo').onclick = async () => {
+          const ids = [...S.prevSel]; const to = $('#prevTo').value;
+          if (!ids.length) return toast(t.pickFirst, true);
+          if (!to) return toast(L().errors.BAD_ASSIGNEE, true);
+          $('#prevGo').disabled = true;
+          const { data, error } = await sb.rpc('crm_previous_assign', { p_leads: ids, p_user: to });
+          $('#prevGo').disabled = false;
+          if (error) return toast(await errText(error), true);
+          S.prevSel.clear(); toast(t.assigned(data || 0, staffName(to))); await refresh({ quiet: true }); updatePrevCount();
+        };
+        updatePrevCount();
+      },
       body: () => {
-        const q = (S.coldQ || '').trim().toLowerCase();
-        const list = S.leads.filter((l) => l.status === 'cold' && (!q || `${l.name} ${l.phone}`.toLowerCase().includes(q))).sort((a, b) => Date.parse(b.cold_at || b.created_at) - Date.parse(a.cold_at || a.created_at));
-        return `<p class="muted" style="margin:0 0 10px">${esc(t.coldCount(list.length))}</p><div class="panel"><div class="list">${list.slice(0, 300).map((l) => leadRow(l, `<span class="chip">❄ ${esc(fmtDate(l.cold_at || l.window_start))}</span>`)).join('') || `<p class="empty">${esc(t.coldEmpty)}</p>`}</div></div>`;
+        const list = prevList();
+        const all = list.length && list.every((l) => S.prevSel.has(l.id));
+        return `<p class="muted" style="margin:0 0 10px">${esc(t.coldCount(list.length))}</p>
+          <div class="tablewrap"><table class="prev"><thead><tr><th style="width:36px"><input type="checkbox" id="prevAll" aria-label="${esc(t.selectAll)}"${all ? ' checked' : ''}></th><th>${esc(t.colName)}</th><th>${esc(L().lead.phone)}</th><th>${esc(L().lead.source)}</th><th>${esc(t.since)}</th></tr></thead><tbody>
+          ${list.slice(0, 500).map((l) => `<tr><td><input type="checkbox" data-sel="${l.id}"${S.prevSel.has(l.id) ? ' checked' : ''} aria-label="${esc(l.name)}"></td><td><button class="linkbtn" type="button" data-lead="${l.id}">${esc(l.name)}</button>${l.answers?.import?.file ? `<div class="muted" style="font-size:.78rem">⇪ ${esc(l.answers.import.file)}</div>` : ''}</td><td class="ltr tnum">${esc(l.phone)}</td><td>${esc(L().sources[l.source] || l.source)}</td><td>${esc(fmtDate(l.cold_at || l.window_start || l.created_at))}</td></tr>`).join('')}
+          </tbody></table></div>${list.length ? '' : `<p class="empty">${esc(t.coldEmpty)}</p>`}${list.length > 500 ? `<p class="muted">${esc(t.first500)}</p>` : ''}`;
+      },
+      bindBody: () => {
+        $$('#vbody [data-sel]').forEach((c) => { c.onchange = () => { if (c.checked) S.prevSel.add(c.dataset.sel); else S.prevSel.delete(c.dataset.sel); updatePrevCount(); }; });
+        const al = $('#prevAll');
+        if (al) al.onchange = () => { prevList().slice(0, 500).forEach((l) => { if (al.checked) S.prevSel.add(l.id); else S.prevSel.delete(l.id); }); refreshBody(); updatePrevCount(); };
       } };
   };
+  function prevList() {
+    const q = (S.coldQ || '').trim().toLowerCase();
+    return S.leads.filter((l) => l.status === 'cold' && (!q || `${l.name} ${l.phone}`.toLowerCase().includes(q)))
+      .sort((a, b) => Date.parse(b.cold_at || b.created_at) - Date.parse(a.cold_at || a.created_at));
+  }
+  function updatePrevCount() {
+    const c = $('#prevCount'); if (!c) return;
+    const ids = new Set(S.leads.filter((l) => l.status === 'cold').map((l) => l.id));
+    [...S.prevSel].forEach((id) => { if (!ids.has(id)) S.prevSel.delete(id); });
+    c.textContent = L().leadWindow.selected(S.prevSel.size);
+  }
 
   // ---------------------------------------------------------------- appointment actions
   function openAppt(id) {
@@ -1897,7 +1943,7 @@
 
   async function openImport() {
     const t = L().importView;
-    const st = { branch: isAdmin() ? (S.f.clinic !== 'all' && liveGroups().includes(S.f.clinic) ? S.f.clinic : liveGroups()[0]) : S.me.branch, def: 'new', file: null, headers: [], data: [], map: {}, rows: [], res: null };
+    const st = { previous: canSeePrevious(), branch: isAdmin() ? (S.f.clinic !== 'all' && liveGroups().includes(S.f.clinic) ? S.f.clinic : liveGroups()[0]) : S.me.branch, def: 'new', file: null, headers: [], data: [], map: {}, rows: [], res: null };
     const { data: hist } = await sb.from('lead_imports').select('*').order('created_at', { ascending: false }).limit(8);
     openModal(`<div class="modal__h"><div><h2>${esc(t.title)}</h2><p>${esc(t.sub)}</p></div></div><div class="modal__b" id="impb"></div><div class="modal__f" id="impf"></div>`, { dismissable: false });
     $('.modal').classList.add('modal--wide');
@@ -1907,12 +1953,20 @@
       $('#impb').innerHTML = `
         <div class="row2"><div class="field"><label for="ibr">${esc(t.branch)}</label><select class="select" id="ibr"${isAdmin() ? '' : ' disabled'}>${liveGroups().map((b) => `<option value="${b}"${st.branch === b ? ' selected' : ''}>${esc(L().clinics[b])}</option>`).join('')}</select><span class="hint">${esc(t.branchHint)}</span></div>
           <div class="field"><label for="idef">${esc(t.defStage)}</label><select class="select" id="idef">${['new', 'contacted', 'qualified', 'booked', 'lost'].map((s) => `<option value="${s}"${st.def === s ? ' selected' : ''}>${esc(L().stages[s])}</option>`).join('')}</select><span class="hint">${esc(t.defStageHint)}</span></div></div>
+        ${canSeePrevious() ? `<div class="field"><span class="k">${esc(t.dest)}</span><div class="seg seg--sm" role="group"><button type="button" data-dest="prev" aria-pressed="${st.previous}">${esc(t.destPrev)}</button><button type="button" data-dest="new" aria-pressed="${!st.previous}">${esc(t.destNew)}</button></div><span class="hint" id="idesth">${esc(st.previous ? t.destPrevHint : t.destNewHint)}</span></div>` : ''}
         <div class="field"><label for="ifile">${esc(t.file)}</label><input class="input" type="file" id="ifile" accept=".xlsx,.xlsm,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv"><span class="hint">${esc(t.fileHint)}</span></div>
         <p class="muted"><button class="linkbtn" type="button" id="itpl">⤓ ${esc(t.template)}</button> — ${esc(t.templateHint)}</p>
         <p class="form-err" id="ierr" role="alert"></p>
         ${(hist || []).length ? `<div class="sec-t mt">${esc(t.history)}</div><div class="tablewrap"><table><thead><tr><th>${esc(t.file)}</th><th>${esc(t.branch)}</th><th>${esc(t.added)}</th><th>${esc(t.dups)}</th><th>${esc(t.bad)}</th><th></th></tr></thead><tbody>${hist.map((h) => `<tr><td><b>${esc(h.file_name || '—')}</b><div class="muted">${esc(h.by_name || '')} · ${esc(fmtDT(h.created_at))}</div></td><td>${esc(L().clinicShort[h.branch])}</td><td class="num-cell">${h.inserted}</td><td class="num-cell">${h.duplicates}</td><td class="num-cell">${h.invalid}</td><td>${h.undone_at ? `<span class="muted">${esc(t.undone(h.undone_count || 0))}</span>` : (isAdmin() || h.created_by === S.me.user_id) && h.inserted ? `<button class="btn btn--ghost btn--sm" data-undo="${h.id}">${esc(t.undo)}</button>` : ''}</td></tr>`).join('')}</tbody></table></div>` : ''}`;
       $('#impf').innerHTML = `<span class="spacer"></span><button class="btn btn--ghost" type="button" data-close>${esc(L().common.close)}</button>`;
       $('#ibr').onchange = (e) => { st.branch = e.target.value; };
+      $$('#impb [data-dest]').forEach((b) => {
+        b.onclick = () => {
+          st.previous = b.dataset.dest === 'prev';
+          $$('#impb [data-dest]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+          $('#idesth').textContent = st.previous ? t.destPrevHint : t.destNewHint;
+        };
+      });
       $('#idef').onchange = (e) => { st.def = e.target.value; };
       $('#itpl').onclick = () => download('elite-crm-import-template.csv', [t.tplHeaders, t.tplExample]);
       $$('[data-undo]').forEach((b) => { b.onclick = () => undo(b.dataset.undo); });
@@ -1960,7 +2014,7 @@
         for (let i = 0; i < ok.length; i += IMP_CHUNK) {
           $('#istat').textContent = t.progress(Math.min(i + IMP_CHUNK, ok.length), ok.length);
           const part = ok.slice(i, i + IMP_CHUNK);
-          const { data, error } = await sb.rpc('crm_import_leads', { p_branch: st.branch, p_rows: part.map((r) => ({ ...r.row, n: r.n })), p_file: st.file, p_batch: batch, p_offset: i });
+          const { data, error } = await sb.rpc('crm_import_leads', { p_branch: st.branch, p_rows: part.map((r) => ({ ...r.row, n: r.n })), p_file: st.file, p_batch: batch, p_offset: i, p_previous: st.previous });
           if (error) throw error;
           batch = data.batch; inserted += data.inserted;
           // Server row numbers are positions in what was sent → map back to spreadsheet rows.
@@ -2028,11 +2082,34 @@
   }
   function stopTimers() { clearInterval(tick); clearInterval(poll); }
 
+  // ---------------------------------------------------------------- sign out after 5 hours without activity
+  const IDLE_MS = 5 * HOUR, IDLE_KEY = 'crm-last-active';
+  // Read before the auth client restores the session (its SIGNED_IN event would refresh the timestamp).
+  const BOOT_ACTIVE = (() => { try { return Number(localStorage.getItem(IDLE_KEY)) || 0; } catch { return 0; } })();
+  let lastActive = Date.now();
+  const readActive = () => { try { return Number(localStorage.getItem(IDLE_KEY)) || lastActive; } catch { return lastActive; } };
+  const markActive = () => {
+    const now = Date.now(); if (now - lastActive < 30e3) return;
+    lastActive = now; try { localStorage.setItem(IDLE_KEY, String(now)); } catch { /* storage blocked: memory only */ }
+  };
+  ['pointerdown', 'keydown', 'scroll', 'touchstart'].forEach((ev) => window.addEventListener(ev, markActive, { passive: true, capture: true }));
+  async function idleCheck() {
+    if (!S.user) return;
+    if (Date.now() - Math.max(lastActive, readActive()) > IDLE_MS) {
+      S.idleOut = true; await sb.auth.signOut();
+    }
+  }
+  setInterval(idleCheck, 60e3);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) idleCheck(); });
+
   // ---------------------------------------------------------------- boot
   (async () => {
     applyLang();
     const { data } = await sb.auth.getSession();
     if (!data.session) return renderLogin();
+    // A session left idle for more than 5 hours (browser closed or asleep) must sign in again.
+    if (BOOT_ACTIVE && Date.now() - BOOT_ACTIVE > IDLE_MS) { S.idleOut = true; await sb.auth.signOut(); return; }
+    lastActive = 0; markActive();
     await afterLogin(data.session);
   })();
 })();
