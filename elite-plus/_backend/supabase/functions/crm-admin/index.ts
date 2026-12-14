@@ -7,6 +7,8 @@
 //                  same phone number), then logs only the date, who erased and how many records/files.
 //   set_my_email   {email}  (any active staff, first-time setup only: personal_email_at is null) → login email becomes
 //                  the person's own; the CRM then emails a one-time sign-in link and crm_email_verified() records the proof.
+// Owner accounts (staff.is_owner, set only in the database): only an owner may create / change / reset another admin,
+// grant can_schedule or can_see_previous (also to themselves), or erase a patient. Other admins manage non-admin staff.
 // Bootstrap: while NO active admin exists, a request carrying header x-bootstrap = Vault secret 'crm_bootstrap_token' may
 // create the first admin. It switches itself off as soon as one admin exists.
 // Deploy with verify_jwt = false: the function verifies the caller's session itself (publishable keys are not JWTs).
@@ -75,6 +77,8 @@ Deno.serve(async (req) => {
 
   // Who is calling?
   let callerId: string | null = null;
+  let isOwner = false;
+  const ownerOnly = () => json(h, 403, { error: 'OWNER_ONLY' });
   const token = (req.headers.get('authorization') ?? '').replace(/^Bearer\s+/i, '');
   if (token) {
     const { data } = await db.auth.getUser(token);
@@ -88,7 +92,7 @@ Deno.serve(async (req) => {
 
   if (!bootstrap) {
     if (!callerId) return json(h, 401, { error: 'UNAUTHENTICATED' });
-    const { data: me } = await db.from('staff').select('role, active, email, personal_email_at').eq('user_id', callerId).maybeSingle();
+    const { data: me } = await db.from('staff').select('role, active, email, personal_email_at, is_owner').eq('user_id', callerId).maybeSingle();
     if (!me || !me.active) return json(h, 403, { error: 'FORBIDDEN' });
     if (action === 'set_my_email') {
       if (me.personal_email_at) return json(h, 403, { error: 'ALREADY_VERIFIED' });
@@ -104,12 +108,14 @@ Deno.serve(async (req) => {
       return json(h, 200, { ok: true, email });
     }
     if (me.role !== 'admin') return json(h, 403, { error: 'FORBIDDEN' });
+    isOwner = me.is_owner === true;
   } else if (action !== 'create' || body.role !== 'admin') {
     return json(h, 403, { error: 'BOOTSTRAP_ADMIN_ONLY' });
   }
 
   try {
     if (action === 'erase_patient') {
+      if (!isOwner) return ownerOnly();
       const leadId = String(body.lead_id ?? '');
       if (!/^[0-9a-f-]{36}$/i.test(leadId)) return json(h, 400, { error: 'BAD_LEAD' });
       const { data: lead } = await db.from('leads').select('id, phone').eq('id', leadId).maybeSingle();
@@ -148,6 +154,7 @@ Deno.serve(async (req) => {
       const fields = cleanStaff({ full_name: body.full_name, role: body.role ?? 'coordinator', branch: body.branch ?? null, phone: body.phone ?? null, can_schedule: body.can_schedule ?? false, can_see_previous: body.can_see_previous ?? false });
       // Only admins work across branches; coordinators and doctors belong to exactly one branch.
       if (fields.role !== 'admin' && !fields.branch) return json(h, 400, { error: 'BRANCH_REQUIRED' });
+      if (!bootstrap && !isOwner && (fields.role === 'admin' || fields.can_schedule || fields.can_see_previous)) return ownerOnly();
       const password = tempPassword();
       const { data: created, error } = await db.auth.admin.createUser({ email, password, email_confirm: true, user_metadata: { full_name: fields.full_name } });
       if (error || !created.user) return json(h, 409, { error: /already|exists|registered/i.test(error?.message ?? '') ? 'EMAIL_EXISTS' : 'CREATE_FAILED' });
@@ -158,11 +165,16 @@ Deno.serve(async (req) => {
 
     const userId = String(body.user_id ?? '');
     if (!/^[0-9a-f-]{36}$/i.test(userId)) return json(h, 400, { error: 'BAD_USER' });
-    const { data: target } = await db.from('staff').select('user_id, role, branch, active').eq('user_id', userId).maybeSingle();
+    const { data: target } = await db.from('staff').select('user_id, role, branch, active, can_schedule, can_see_previous').eq('user_id', userId).maybeSingle();
     if (!target) return json(h, 404, { error: 'NOT_FOUND' });
+    // Admin accounts (and owners) are managed by an owner only; nobody but an owner grants admin or the two special rights.
+    if (!isOwner && target.role === 'admin' && (userId !== callerId || action === 'reset_password')) return ownerOnly();
 
     if (action === 'update') {
       const fields = cleanStaff(body);
+      if (!isOwner && ((fields.role === 'admin' && target.role !== 'admin')
+        || ('can_schedule' in fields && fields.can_schedule !== !!target.can_schedule)
+        || ('can_see_previous' in fields && fields.can_see_previous !== !!target.can_see_previous))) return ownerOnly();
       // Never let an admin lock themselves out (deactivate or demote their own account).
       if (userId === callerId && (fields.active === false || (fields.role && fields.role !== 'admin'))) return json(h, 400, { error: 'SELF_LOCKOUT' });
       let newEmail: string | null = null;

@@ -1036,7 +1036,7 @@
           <div class="noteform"><textarea class="textarea" id="note" placeholder="${esc(isDoctor() ? t.medicalPh : t.addNote)}" maxlength="4000"></textarea><button class="btn btn--navy btn--sm" id="addNote">${esc(isDoctor() ? t.addMedical : t.addNoteBtn)}</button></div>
           ${isAdmin() ? `<label class="chk" style="margin-top:8px"><input type="checkbox" id="noteMed"> 🩺 ${esc(t.asMedical)}</label>` : ''}
           <div class="tl mt">${loading ? `<p class="empty">${esc(L().common.loading)}</p>` : S.events.map(eventHTML).join('') || `<p class="empty">${esc(L().common.none)}</p>`}</div></div>
-        ${isAdmin() ? `<div class="toolbar" style="justify-content:flex-end;margin:4px 0 0"><button class="btn btn--danger btn--sm" type="button" id="eraseBtn">🗑 ${esc(L().erase.button)}</button></div>` : ''}
+        ${S.me?.is_owner ? `<div class="toolbar" style="justify-content:flex-end;margin:4px 0 0"><button class="btn btn--danger btn--sm" type="button" id="eraseBtn">🗑 ${esc(L().erase.button)}</button></div>` : ''}
       </div>`;
     $('#drx').onclick = closeDrawer;
     bindClientPanel(l); bindLossPanel(l);

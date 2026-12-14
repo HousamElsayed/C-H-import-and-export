@@ -123,3 +123,6 @@ staff.push({ user_id: NEWBIE, email: 'hanife@eliteplusclinic.com', full_name: 'H
 
 // --- v4: previous clients visible to the clinic admin
 staff.forEach((s) => { s.can_see_previous = s.role === 'admin' && s.email === 'admin@clinic.test'; });
+
+// --- v5: owner account (only owners erase patients / manage admins)
+staff.forEach((s) => { s.is_owner = s.email === 'admin@clinic.test'; });

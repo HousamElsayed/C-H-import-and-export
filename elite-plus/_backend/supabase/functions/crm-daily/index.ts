@@ -158,6 +158,9 @@ Deno.serve(async (req) => {
       if (!staff) return json(h, 403, { error: 'STAFF_ONLY' });
       const text = String(body.body ?? '').trim().slice(0, 2000);
       if (text.length < 3) return json(h, 400, { error: 'COMMENT_REQUIRED' });
+      const since = new Date(Date.now() - 3600e3).toISOString();
+      const { count: recent } = await db.from('crm_feedback').select('id', { count: 'exact', head: true }).eq('author', staff.user_id).gte('created_at', since);
+      if ((recent ?? 0) >= 10) return json(h, 429, { error: 'RATE_LIMITED' });
       const page = String(body.page ?? '').replace(/[^a-z_-]/gi, '').slice(0, 60) || null;
       const name = staff.full_name || staff.email || '—';
       const { error } = await db.from('crm_feedback').insert({ author: staff.user_id, author_name: name, role: staff.role, page, body: text });
