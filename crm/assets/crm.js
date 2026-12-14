@@ -309,7 +309,7 @@
 
   sb.auth.onAuthStateChange((event) => {
     if (event === 'SIGNED_IN') { lastActive = 0; markActive(); }
-    if (event === 'SIGNED_OUT') { stopTimers(); S.user = null; renderLogin(S.idleOut ? L().login.idleOut : undefined); S.idleOut = false; }
+    if (event === 'SIGNED_OUT') { stopTimers(); S.user = null; renderLogin(); }
   });
 
   // ---------------------------------------------------------------- data
