@@ -407,3 +407,8 @@ td.ltr { display: table-cell; }
 .qa-log:empty { display: none; }
 .qa-log .ok { color: var(--good); } .qa-log .dup { color: var(--orange-text); } .qa-log .bad { color: var(--bad); }
 @media (max-width: 760px) { .qa-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .qa-title { grid-column: 1 / -1; } }
+/* no-shows / attendance / post-op follow-up */
+.panel--alert { border-top: 3px solid var(--bad); background: color-mix(in srgb, var(--bad) 4%, #fff); }
+.notice--bad { background: color-mix(in srgb, var(--bad) 8%, #fff); border-color: color-mix(in srgb, var(--bad) 40%, #fff); color: var(--bad); font-weight: 700; }
+.li--static { cursor: default; }
+.li--static .s { white-space: normal; }

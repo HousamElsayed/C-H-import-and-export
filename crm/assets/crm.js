@@ -28,7 +28,7 @@
   const APPT_COLOR = { scheduled: 'var(--s-new)', confirmed: 'var(--s-booked)', completed: 'var(--navy)', cancelled: 'var(--s-lost)', no_show: 'var(--bad)' };
   const DURATIONS = [30, 60, 90, 120, 180, 240, 360, 480];
   const SERVICE_MINUTES = { 'hair-transplant': 480, 'beard-moustache-transplant': 360, 'beard-transplant': 360, 'moustache-transplant': 240, 'eyebrow-transplant': 240, 'scar-hair-transplant': 360, 'burn-scar-hair-transplant': 360, 'stem-cell-hair-therapy': 180, 'g-cell-hair-therapy': 120, 'regenera-activa': 120, 'prp-hair-treatment': 60, 'hair-mesotherapy': 60 };
-  const LEAD_COLS = 'id,created_at,status,is_partial,lang,name,country,phone,email,category,service,answers,age_range,gender,preferred_month,photo_paths,consent_given,consent_version,consent_at,attribution,page,assigned_to,branch,next_follow_up,booked_at,treatment_date,revenue,revenue_currency,lost_reason,source,campaign_id,first_response_at,last_contact_at,contact_attempts,estimated_value,window_start,cold_at,profile_at,review_status,review_requested_at,review_requested_by,reviewed_at,reviewed_by,review_note';
+  const LEAD_COLS = 'id,created_at,status,is_partial,lang,name,country,phone,email,category,service,answers,age_range,gender,preferred_month,photo_paths,consent_given,consent_version,consent_at,attribution,page,assigned_to,branch,next_follow_up,booked_at,treatment_date,revenue,revenue_currency,lost_reason,source,campaign_id,first_response_at,last_contact_at,contact_attempts,estimated_value,window_start,cold_at,profile_at,review_status,review_requested_at,review_requested_by,reviewed_at,reviewed_by,review_note,loss_status,loss_reason,loss_comment,loss_requested_at,loss_requested_by,loss_decided_at,loss_decided_by,loss_note,noshow_at';
   const SLA = C.slaMinutes || 60;
   const PHOTO_KINDS = ['assessment', 'before', 'after', 'follow_up', 'other'];
   const FU_MONTHS = [3, 6, 9, 12, 18, 24];
@@ -37,7 +37,7 @@
 
   const S = {
     lang: pickLang(), view: 'overview', user: null, me: null,
-    staff: [], leads: [], appts: [], clinics: [], blocks: [], sched: { start: null }, hours: [], closures: [], campaigns: [], report: [],
+    staff: [], leads: [], appts: [], postop: [], clinics: [], blocks: [], sched: { start: null }, hours: [], closures: [], campaigns: [], report: [],
     f: { clinic: 'all', q: '', stage: 'all', owner: 'all', incomplete: false },
     cal: { branch: null, start: null, day: null, slots: [] },
     open: null, events: [], loaded: false, lphotos: [], treated: [], urls: new Map(),
@@ -340,9 +340,10 @@
       sb.from('appointments').select('id,lead_id,branch,starts_at').eq('status', 'completed').gte('starts_at', new Date(Date.now() - 800 * DAY).toISOString()),
       sb.from('availability_blocks').select('*').gte('ends_at', since).order('starts_at'),
       isAdmin() ? sb.from('crm_feedback').select('*').order('created_at', { ascending: false }).limit(200) : Promise.resolve({ data: [] }),
+      sb.from('postop_followups').select('*').order('due_on'),
     ]);
     const err = res.find((r) => r.error); if (err) throw err.error;
-    [S.staff, S.leads, S.appts, S.clinics, S.hours, S.closures, S.campaigns, S.report, S.lphotos, S.treated, S.blocks, S.feedback] = res.map((r) => r.data || []);
+    [S.staff, S.leads, S.appts, S.clinics, S.hours, S.closures, S.campaigns, S.report, S.lphotos, S.treated, S.blocks, S.feedback, S.postop] = res.map((r) => r.data || []);
     if (!S.cal.branch || !myLocations().includes(S.cal.branch)) S.cal.branch = myLocations()[0] || 'turkey';
     S.loaded = true;
   }
@@ -367,17 +368,17 @@
   // The schedule tab exists while clinics are unknown (before the first load) or when the user has a scheduled location.
   const hasSched = () => !S.loaded || schedLocations().length > 0;
   const TABS = () => {
-    if (isDoctor()) return [...(hasSched() ? ['schedule'] : []), 'calendar', 'photos', 'requests'];
+    if (isDoctor()) return [...(hasSched() ? ['schedule'] : []), 'calendar', 'postop', 'photos', 'requests'];
     const sched = hasSched() ? ['schedule'] : [];
     // The doctor's own account opens on the schedule.
-    return [...(canEditSchedule() ? [...sched, 'cases'] : []), 'overview', 'clients', 'calendar', ...(canEditSchedule() ? [] : sched), ...(canSeePrevious() ? ['cold'] : []), 'photos', 'inbox', 'campaigns', 'requests', ...(isAdmin() ? ['team', 'settings'] : [])];
+    return [...(canEditSchedule() ? [...sched, 'cases'] : []), 'overview', 'clients', 'calendar', 'postop', ...(canEditSchedule() ? [] : sched), ...(canSeePrevious() ? ['cold'] : []), 'photos', 'inbox', 'campaigns', 'requests', ...(isAdmin() ? ['team', 'settings'] : [])];
   };
   function renderShell() {
     const t = L();
     $('#app').innerHTML = `<header class="hdr"><div class="hdr__in">
         <img class="hdr__logo" src="assets/img/logo-white.svg" alt="Elite+ Wellness Clinics" width="120" height="34">
         <span class="hdr__tag">CRM</span>
-        <nav class="tabs" aria-label="${esc(t.app)}">${TABS().map((v) => `<button class="tab" data-view="${v}"${S.view === v ? ' aria-current="page"' : ''}>${esc(t.tabs[v])}${v === 'overview' ? '<span class="badge" id="badge-overview" hidden></span>' : ''}${v === 'cases' ? '<span class="badge" id="badge-cases" hidden></span>' : ''}</button>`).join('')}</nav>
+        <nav class="tabs" aria-label="${esc(t.app)}">${TABS().map((v) => `<button class="tab" data-view="${v}"${S.view === v ? ' aria-current="page"' : ''}>${esc(t.tabs[v])}${v === 'overview' ? '<span class="badge" id="badge-overview" hidden></span>' : ''}${v === 'cases' ? '<span class="badge" id="badge-cases" hidden></span>' : ''}${v === 'postop' ? '<span class="badge" id="badge-postop" hidden></span>' : ''}</button>`).join('')}</nav>
         <div class="hdr__right">
           <button class="hdr__lang" id="lang" title="${esc(t.otherName)}" aria-label="${esc(t.otherName)}">${esc(t.other)}</button>
           <div class="user"><button class="user__btn" id="userBtn" aria-expanded="false"><span class="avatar">${esc(initials(S.me.full_name || S.me.email))}</span><span class="nm">${esc((S.me.full_name || S.me.email).split(' ')[0])}</span></button>
@@ -398,9 +399,44 @@
   }
   function updateBadges() {
     const b = $('#badge-overview'); if (!b) return;
-    const n = S.leads.filter((l) => slaInfo(l)?.over).length + S.leads.filter(doctorReplied).length;
+    const n = S.leads.filter((l) => slaInfo(l)?.over).length + S.leads.filter(doctorReplied).length + noShows().length + toMark().length + S.leads.filter(lossKept).length;
     b.hidden = !n; b.textContent = n;
-    const c = $('#badge-cases'); if (c) { const k = S.leads.filter((l) => l.review_status === 'pending').length; c.hidden = !k; c.textContent = k; }
+    const c = $('#badge-cases'); if (c) { const k = S.leads.filter((l) => l.review_status === 'pending' || l.loss_status === 'pending').length; c.hidden = !k; c.textContent = k; }
+    const p = $('#badge-postop'); if (p) { const k = postopDue().length; p.hidden = !k; p.textContent = k; }
+  }
+  // ---- attendance, no-shows, loss decisions, post-op follow-up (shared by the overview, badges and drawer)
+  const todayYMD = () => localInput(new Date()).slice(0, 10);
+  const ymdDiff = (a, b) => Math.round((Date.parse(b + 'T12:00:00Z') - Date.parse(a + 'T12:00:00Z')) / DAY);
+  // Patients who missed their appointment: sales must call them (cleared by the next logged call or a reschedule).
+  const noShows = () => S.leads.filter((l) => l.noshow_at && l.status !== 'cold').sort((a, b) => Date.parse(a.noshow_at) - Date.parse(b.noshow_at));
+  // Appointments that have ended but are still "reserved" / "confirmed": attendance must be recorded.
+  const toMark = () => S.appts.filter((a) => ['scheduled', 'confirmed'].includes(a.status) && Date.parse(a.ends_at) < Date.now() && S.leads.some((l) => l.id === a.lead_id)).sort((a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at));
+  // The doctor refused to close a lead: sales keeps following it (cleared by the next logged call).
+  const lossKept = (l) => !canEditSchedule() && l.loss_status === 'kept' && l.status !== 'cold';
+  const postopDue = () => S.postop.filter((f) => !f.done_at && f.due_on <= todayYMD() && S.leads.some((l) => l.id === f.lead_id));
+  function postopChip(f) {
+    const t = L().postop;
+    if (f.done_at) return `<span class="pill" style="--c:var(--s-booked)">✓ ${esc(t.done)}</span>`;
+    const d = ymdDiff(todayYMD(), f.due_on);
+    if (d < 0) return `<span class="pill" style="--c:var(--bad)">${esc(t.overdue(-d))}</span>`;
+    if (d === 0) return `<span class="pill" style="--c:var(--s-qualified)">${esc(t.today)}</span>`;
+    return `<span class="chip">${esc(t.inDays(d))}</span>`;
+  }
+  function openPostopDone(f) {
+    const t = L().postop; const l = S.leads.find((x) => x.id === f.lead_id);
+    openModal(`<div class="modal__h"><div><h2>🩺 ${esc(t.markDone)} — ${esc(l?.name || '—')}</h2><p>${esc(t.cp[f.checkpoint])} · ${esc(t.opDate)}: ${esc(fmtDate(f.op_date + 'T12:00:00Z', 'UTC'))}</p></div></div>
+      <form class="modal__b" id="pof" novalidate><div class="field"><label for="ponote">${esc(t.noteLabel)}</label><textarea class="textarea" id="ponote" maxlength="2000" placeholder="${esc(t.notePh)}"></textarea></div><p class="form-err" id="poerr" role="alert"></p></form>
+      <div class="modal__f"><button class="linkbtn spacer" type="button" data-close>${esc(L().common.cancel)}</button><button class="btn btn--primary" type="submit" form="pof" id="posave" disabled>${esc(t.markDone)}</button></div>`);
+    $('#ponote').oninput = () => { $('#posave').disabled = $('#ponote').value.trim().length < 3; };
+    $('#ponote').focus();
+    $('#pof').onsubmit = async (e) => {
+      e.preventDefault(); if ($('#posave').disabled) return;
+      $('#posave').disabled = true;
+      const { error } = await sb.rpc('crm_followup_done', { p_id: f.id, p_note: $('#ponote').value.trim() });
+      if (error) { $('#poerr').textContent = await errText(error); $('#posave').disabled = false; return; }
+      closeModal(); toast(t.saved); await refresh({ quiet: true });
+      if (S.open) { await loadLeadDetail(); renderDrawer(); }
+    };
   }
 
   // Each view returns { head, tools, body }; tools persist while typing, only #vbody re-renders.
@@ -482,6 +518,7 @@
           ${kpi(t.conversion, pctTxt(cv.pct), `${t.conversionSub(cv.booked, cv.n)} · ${t.closeRate(pctTxt(cv.close))}`)}
         </div>
         ${(() => { const rs = S.leads.filter(doctorReplied).sort((a, b) => Date.parse(a.reviewed_at) - Date.parse(b.reviewed_at)); return rs.length ? `<div class="panel mb"><h3>🩺 ${esc(L().review.replies)}<span class="ct">${rs.length}</span></h3><div class="list">${rs.map((l) => leadRow(l, reviewPill(l))).join('')}</div></div>` : ''; })()}
+        ${attentionHTML()}
         <div class="grid grid--3">
           <div class="panel"><h3>⏱ ${esc(t.respondNow)}<span class="ct">${waiting.length}</span></h3><div class="list">${waiting.slice(0, 8).map((l) => leadLi(l, slaChip(l))).join('') || `<p class="empty">${esc(t.emptyRespond)}</p>`}</div></div>
           <div class="panel"><h3>↻ ${esc(t.myFollowups)}<span class="ct">${mine.length}</span></h3><div class="list">${mine.slice(0, 8).map((l) => leadLi(l, slaChip(l))).join('') || `<p class="empty">${esc(t.emptyFollow)}</p>`}</div></div>
@@ -492,6 +529,36 @@
           <div class="panel"><h3>${esc(t.sources)} <span class="ct">90d</span></h3><div class="bars">${src.map(([k, v]) => bar(L().sources[k] || L().channels[k] || k, v, smax, 'var(--orange)')).join('') || `<p class="empty">${esc(L().common.none)}</p>`}</div></div>
         </div>${team}`;
     } };
+  };
+
+  function attentionHTML() {
+    const a = L().attend, lo = L().loss, po = L().postop;
+    const ns = noShows(), mk = toMark(), kp = S.leads.filter(lossKept), pd = postopDue();
+    const apptLi = (x) => { const l = S.leads.find((y) => y.id === x.lead_id); const tz = clinicTz(x.branch); return `<button class="li" data-appt="${x.id}"><span class="grow"><span class="t">${esc(l?.name || '—')}</span><span class="s">${esc(fmtDate(x.starts_at, tz))} · <span class="ltr tnum">${tzHM(new Date(x.starts_at), tz)}</span> · ${esc(x.kind ? L().kinds[x.kind] : svcName(x.service))} · ${esc(L().clinicShort[x.branch])}</span></span>${apptPill(x.status)}</button>`; };
+    const out = [];
+    if (ns.length) out.push(`<div class="panel panel--alert"><h3>🚫 ${esc(a.noshowTitle)}<span class="ct">${ns.length}</span></h3><p class="muted" style="margin:0 0 8px">${esc(a.noshowSub)}</p><div class="list">${ns.map((l) => leadRow(l, `<span class="chip">${esc(ago(l.noshow_at))}</span>`)).join('')}</div></div>`);
+    if (mk.length) out.push(`<div class="panel"><h3>✅ ${esc(a.markTitle)}<span class="ct">${mk.length}</span></h3><p class="muted" style="margin:0 0 8px">${esc(a.markHint)}</p><div class="list">${mk.map(apptLi).join('')}</div></div>`);
+    if (kp.length) out.push(`<div class="panel"><h3>↺ ${esc(lo.keptTitle)}<span class="ct">${kp.length}</span></h3><div class="list">${kp.map((l) => leadRow(l, `<span class="chip">${esc(staffName(l.loss_decided_by))}</span>`)).join('')}</div></div>`);
+    if (pd.length) out.push(`<div class="panel"><h3>🩺 ${esc(po.dueTitle)}<span class="ct">${pd.length}</span></h3><div class="list">${pd.map((f) => { const l = S.leads.find((y) => y.id === f.lead_id); return `<button class="li" data-lead="${f.lead_id}"><span class="grow"><span class="t">${esc(l?.name || '—')}</span><span class="s">${esc(po.cp[f.checkpoint])}</span></span>${postopChip(f)}</button>`; }).join('')}</div></div>`);
+    return out.length ? `<div class="grid grid--2 mb">${out.join('')}</div>` : '';
+  }
+
+  // ---------------------------------------------------------------- post-op follow-up (6 months after each operation)
+  VIEWS.postop = () => {
+    const t = L().postop;
+    return { title: t.title, sub: t.sub,
+      tools: `<div class="toolbar no-print"><label class="chk"><input type="checkbox" id="poAll"${S.poAll ? ' checked' : ''}> ${esc(t.showDone)}</label></div>`,
+      bind: () => { $('#poAll').onchange = (e) => { S.poAll = e.target.checked; refreshBody(); }; },
+      body: () => {
+        const rows = S.postop.filter((f) => (S.poAll || !f.done_at) && S.leads.some((l) => l.id === f.lead_id))
+          .sort((a, b) => (a.done_at ? 1 : 0) - (b.done_at ? 1 : 0) || a.due_on.localeCompare(b.due_on));
+        if (!rows.length) return `<p class="empty">${esc(t.none)}</p>`;
+        return `<div class="tablewrap"><table><thead><tr><th>${esc(t.colPatient)}</th><th>${esc(t.opDate)}</th><th>${esc(t.colCp)}</th><th>${esc(t.colDue)}</th><th>${esc(t.colStatus)}</th><th></th></tr></thead><tbody>${rows.map((f) => {
+          const l = S.leads.find((x) => x.id === f.lead_id);
+          return `<tr><td><button class="linkbtn" type="button" data-lead="${f.lead_id}">${esc(l.name)}</button><div class="muted"><span class="ltr tnum">${esc(l.phone)}</span></div></td><td>${esc(fmtDate(f.op_date + 'T12:00:00Z', 'UTC'))}</td><td><b>${esc(t.cp[f.checkpoint])}</b></td><td>${esc(fmtDate(f.due_on + 'T12:00:00Z', 'UTC'))}</td><td>${postopChip(f)}${f.done_at ? `<div class="muted" style="font-size:.8rem">${esc(f.done_name || '')} · ${esc(f.note || '')}</div>` : ''}</td><td>${f.done_at ? '' : `<button class="btn btn--navy btn--sm" type="button" data-podone="${f.id}">${esc(t.markDone)}</button>`}</td></tr>`;
+        }).join('')}</tbody></table></div>`;
+      },
+      bindBody: () => { $$('#vbody [data-podone]').forEach((b) => { b.onclick = () => openPostopDone(S.postop.find((f) => f.id === b.dataset.podone)); }); } };
   };
 
   // ---------------------------------------------------------------- clients (board)
@@ -937,7 +1004,10 @@
       <div class="dr__b">
         <div class="stages" aria-label="${esc(L().requestsView.colStage)}">${['new', 'contacted', 'qualified', 'booked', 'lost'].map((st) => `<span class="stage" style="--c:${stageColor(st)}"${l.status === st ? ' aria-current="step"' : ''}>${esc(L().stages[st])}</span>`).join('')}${l.status === 'partial' ? `<span class="stage" style="--c:var(--s-partial)" aria-current="step">${esc(L().stages.partial)}</span>` : ''}</div>
         ${isDoctor() ? `<p class="notice">🩺 ${esc(t.doctorView)}</p>` : ''}
+        ${lossPanel(l)}
+        ${l.noshow_at && l.status !== 'cold' ? `<p class="notice notice--bad">${esc(L().attend.noshowBanner(fmtDT(l.noshow_at)))}</p>` : ''}
         ${clientPanel(l)}
+        ${postopPanel(l)}
         ${isAdmin() && (!GROUPS.includes(l.branch) || !S.staff.some((x) => x.active && x.role === 'coordinator' && x.branch === l.branch)) ? `<p class="notice">🏷 ${esc(t.adminQueue)}</p>` : ''}
         ${isAdmin() ? `<div class="field" style="margin:0"><label for="mvbr">${esc(t.moveBranch)}</label><select class="select" id="mvbr">${liveGroups().includes(l.branch) ? '' : `<option value="" selected>${esc(L().clinics[l.branch])}</option>`}${liveGroups().map((b) => `<option value="${b}"${l.branch === b ? ' selected' : ''}>${esc(L().clinics[b])}</option>`).join('')}</select></div>` : ''}
         ${sla ? `<div><span class="sla sla--${sla.cls}">⏱ ${esc(t.sla)}: ${esc(sla.txt)}</span></div>` : ''}
@@ -969,7 +1039,8 @@
         ${isAdmin() ? `<div class="toolbar" style="justify-content:flex-end;margin:4px 0 0"><button class="btn btn--danger btn--sm" type="button" id="eraseBtn">🗑 ${esc(L().erase.button)}</button></div>` : ''}
       </div>`;
     $('#drx').onclick = closeDrawer;
-    bindClientPanel(l);
+    bindClientPanel(l); bindLossPanel(l);
+    $$('#drawer [data-podone]').forEach((b) => { b.onclick = () => openPostopDone(S.postop.find((f) => f.id === b.dataset.podone)); });
     if (!isDoctor() && $('#logBtn')) {
       $('#logBtn').onclick = () => openOutcome(l);
       // Calling opens the outcome form: the stage can only change with a logged result and comment.
@@ -1008,13 +1079,16 @@
   function eventHTML(e) {
     const m = e.meta || {}; const L1 = L();
     let head = '', color = 'var(--line)';
-    if (e.kind === 'call') { head = `${L1.outcomes[m.outcome] || m.outcome}${m.from && m.to && m.from !== m.to ? ` · ${L1.stages[m.from] || m.from} → ${L1.stages[m.to] || m.to}` : ''}`; color = OUTCOME_COLOR[m.outcome] || 'var(--line)'; }
+    if (e.kind === 'call' && m.outcome === 'lost_request') { head = L1.loss.eventReq; color = 'var(--s-lost)'; }
+    else if (e.kind === 'system' && m.action === 'loss_decision') { head = L1.loss.eventDecision[m.decision] || m.decision; color = m.decision === 'confirm' ? 'var(--s-cold)' : 'var(--s-booked)'; }
+    else if (m.action === 'postop') { head = L1.postop.event(L1.postop.cp[m.checkpoint] || m.checkpoint); color = 'var(--s-qualified)'; }
+    else if (e.kind === 'medical' && m.action === 'review') { head = `🩺 ${L1.review.status[m.decision] || m.decision}`; color = REVIEW_COLOR[m.decision] || 'var(--s-qualified)'; }
+    else if (e.kind === 'call') { head = `${L1.outcomes[m.outcome] || m.outcome}${m.from && m.to && m.from !== m.to ? ` · ${L1.stages[m.from] || m.from} → ${L1.stages[m.to] || m.to}` : ''}`; color = OUTCOME_COLOR[m.outcome] || 'var(--line)'; }
     else if (e.kind === 'appointment') { head = `${L1.apptActions[m.action] || m.action}`; color = APPT_COLOR[m.to] || 'var(--navy)'; }
     else if (e.kind === 'assignment') { head = `${L1.lead.owner} → ${e.body}`; color = 'var(--sand)'; }
     else if (e.kind === 'medical') { head = `🩺 ${L1.lead.medicalNote}`; color = 'var(--s-qualified)'; }
     else if (e.kind === 'photo') { head = `🖼 ${m.kind === 'follow_up' ? L1.photosView.month(m.follow_up_month) : L1.photosView.kinds[m.kind] || m.kind}`; color = 'var(--orange)'; }
     else if (e.kind === 'system' && ['profile', 'profile_edit', 'review_request', 'reactivate', 'cold'].includes(m.action)) { head = L1.review.events[m.action]; color = m.action === 'cold' ? 'var(--s-cold)' : 'var(--navy)'; }
-    else if (e.kind === 'medical' && m.action === 'review') { head = `🩺 ${L1.review.status[m.decision] || m.decision}`; color = REVIEW_COLOR[m.decision] || 'var(--s-qualified)'; }
     else if (e.kind === 'system' && m.action === 'manual') { head = `➕ ${L1.addLead.event(L1.sources[m.source] || m.source)}`; color = 'var(--s-new)'; }
     else head = e.kind === 'note' ? '📝' : e.kind;
     const extra = [];
@@ -1081,9 +1155,12 @@
     const allowed = (b) => !(withKinds && isBlocks(b) && st.kind === 'operation' && !OP_LOCATIONS.includes(b));
     const naLimit = noAnswers(l) >= NO_ANSWER_MAX;
     const opOk = l.review_status === 'approved';   // operations are booked only after the doctor's approval
+    const lossReq = !canEditSchedule();             // sales cannot close a lead: "lost" becomes a request to the doctor
+    const lossPending = l.loss_status === 'pending';
+    const oLabel = (o) => (o === 'lost' && lossReq ? L().loss.reqLabel : L().outcomes[o]);
     openModal(`<div class="modal__h"><div><h2>${esc(t.title)} — ${esc(l.name)}</h2><p>${esc(t.sub)}</p></div></div>
       <form class="modal__b" id="ocf" novalidate>
-        <div class="field"><span class="k">${esc(t.result)}</span><div class="seg" role="group">${OUTCOMES.map((o) => `<button type="button" data-outcome="${o}" aria-pressed="false" style="--c:${OUTCOME_COLOR[o]}"${o === 'no_answer' && naLimit ? ' disabled' : ''}><span class="dot" style="--c:${OUTCOME_COLOR[o]}"></span>${esc(L().outcomes[o])}</button>`).join('')}</div>${naLimit ? `<p class="notice" style="margin-top:8px">${esc(t.naLimit(NO_ANSWER_MAX))}</p>` : ''}<p class="seg-hint" id="ochint"></p></div>
+        <div class="field"><span class="k">${esc(t.result)}</span><div class="seg" role="group">${OUTCOMES.map((o) => `<button type="button" data-outcome="${o}" aria-pressed="false" style="--c:${OUTCOME_COLOR[o]}"${(o === 'no_answer' && naLimit) || (o === 'lost' && lossPending) ? ' disabled' : ''}><span class="dot" style="--c:${OUTCOME_COLOR[o]}"></span>${esc(oLabel(o))}</button>`).join('')}</div>${naLimit ? `<p class="notice" style="margin-top:8px">${esc(t.naLimit(NO_ANSWER_MAX))}</p>` : ''}${lossPending ? `<p class="notice" style="margin-top:8px">⏳ ${esc(L().loss.pendingBtn)}</p>` : ''}<p class="seg-hint" id="ochint"></p></div>
         <div id="obooked" hidden>
           ${withKinds ? `<div class="field"><span class="k">${esc(t.kind)}</span><div class="seg" role="group">${KINDS.map((k) => `<button type="button" data-kind="${k}" aria-pressed="${st.kind === k}" style="--c:${KIND_COLOR[k]}"${k === 'operation' && !opOk ? ' disabled' : ''}><span class="dot" style="--c:${KIND_COLOR[k]}"></span>${esc(L().kinds[k])}</button>`).join('')}</div>${opOk ? '' : `<p class="seg-hint">${esc(t.opNeedsApproval)}</p>`}</div>` : ''}
           <div class="field" id="olocf"${locs.length > 1 ? '' : ' hidden'}><span class="k">${esc(t.clinic)}</span><div class="seg" role="group" id="olocs"></div><p class="seg-hint" id="olochint"></p></div>
@@ -1149,7 +1226,7 @@
       b.onclick = () => {
         st.outcome = b.dataset.outcome;
         $$('[data-outcome]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
-        $('#ochint').textContent = L().outcomeHint[st.outcome];
+        $('#ochint').textContent = st.outcome === 'lost' ? (lossReq ? L().loss.reqHint : L().loss.doctorHint) : L().outcomeHint[st.outcome];
         $('#obooked').hidden = st.outcome !== 'booked';
         $('#olost').hidden = st.outcome !== 'lost';
         $('#ofollow').hidden = !['no_answer', 'contacted', 'qualified'].includes(st.outcome);
@@ -1187,9 +1264,11 @@
         const v = $('#oval').value; if (v !== '') params.p_value = Number(v);
       }
       if (st.outcome === 'lost') params.p_lost_reason = $('#oreason').value;
-      const { error } = await sb.rpc('crm_log_contact', params);
+      const { error } = st.outcome === 'lost' && lossReq
+        ? await sb.rpc('crm_loss_request', { p_lead: l.id, p_reason: params.p_lost_reason, p_comment: params.p_comment })
+        : await sb.rpc('crm_log_contact', params);
       if (error) { $('#oerr').textContent = await errText(error); btn.disabled = false; btn.textContent = t.save; if (/SLOT_FULL|NO_SLOT/.test(error.message)) loadSlots(); return; }
-      closeModal(); toast(t.done);
+      closeModal(); toast(st.outcome === 'lost' && lossReq ? L().loss.sent : t.done);
       await refresh({ quiet: true }); await loadLeadDetail(); renderDrawer();
     };
   }
@@ -1367,6 +1446,38 @@
     }
     return `<div class="panel cp${st === 'pending' && canEditSchedule() ? ' cp--hot' : ''}">${head}${bodyHTML}</div>`;
   }
+  // Sales asked to close the lead as lost: only the doctor (can_schedule) confirms it (→ previous clients) or keeps it.
+  function lossPanel(l) {
+    const t = L().loss;
+    if (l.loss_status === 'pending') {
+      const why = `<div class="cp__note" style="--c:var(--s-lost)"><b>${esc(t.reason)}: ${esc(L().lostReasons[l.loss_reason] || l.loss_reason || '—')}</b><div>${esc(l.loss_comment || '')}</div></div>`;
+      const decide = canEditSchedule() ? `<div class="cp__decide"><div class="field" style="margin:8px 0 6px"><label for="lossNote">${esc(t.noteLabel)}</label><textarea class="textarea" id="lossNote" maxlength="2000" placeholder="${esc(t.notePh)}"></textarea></div>
+        <div class="seg seg--sm" role="group"><button type="button" data-loss="confirm" style="--c:var(--s-lost)" aria-pressed="false">${esc(t.confirm)}</button><button type="button" data-loss="keep" style="--c:var(--s-booked)" aria-pressed="false">${esc(t.keep)}</button></div><p class="form-err" id="lossErr" role="alert"></p></div>` : '';
+      return `<div class="panel cp${canEditSchedule() ? ' cp--hot' : ''}"><div class="cp__h"><b>⚠ ${esc(t.pending(staffName(l.loss_requested_by), dur(Date.now() - Date.parse(l.loss_requested_at))))}</b></div>${why}${decide}</div>`;
+    }
+    if (l.loss_status === 'kept') return `<div class="panel cp"><div class="cp__note" style="--c:var(--s-booked)"><b>${esc(t.kept(staffName(l.loss_decided_by), fmtDT(l.loss_decided_at)))}</b><div>${esc(l.loss_note || '')}</div></div></div>`;
+    return '';
+  }
+  function bindLossPanel(l) {
+    const t = L().loss;
+    $$('#drawer [data-loss]').forEach((b) => {
+      b.onclick = async () => {
+        const note = $('#lossNote').value.trim();
+        if (note.length < 3) { $('#lossErr').textContent = L().review.noteRequired; return $('#lossNote').focus(); }
+        $$('#drawer [data-loss]').forEach((x) => { x.disabled = true; });
+        const { error } = await sb.rpc('crm_loss_decide', { p_lead: l.id, p_decision: b.dataset.loss, p_note: note });
+        $$('#drawer [data-loss]').forEach((x) => { x.disabled = false; });
+        if (error) { $('#lossErr').textContent = await errText(error); return; }
+        toast(b.dataset.loss === 'confirm' ? t.confirmed : t.keptDone); await refresh({ quiet: true }); await loadLeadDetail(); renderDrawer();
+      };
+    });
+  }
+  function postopPanel(l) {
+    const t = L().postop;
+    const fs = S.postop.filter((f) => f.lead_id === l.id).sort((a, b) => a.due_on.localeCompare(b.due_on));
+    if (!fs.length) return '';
+    return `<div class="panel"><div class="sec-t">🩺 ${esc(t.panel)} · ${esc(t.opDate)}: ${esc(fmtDate(fs[0].op_date + 'T12:00:00Z', 'UTC'))}</div><div class="list">${fs.map((f) => `<div class="li li--static"><span class="grow"><span class="t">${esc(t.cp[f.checkpoint])} · ${esc(fmtDate(f.due_on + 'T12:00:00Z', 'UTC'))}</span>${f.done_at ? `<span class="s">${esc(f.done_name || '')}: ${esc(f.note || '')}</span>` : ''}</span>${postopChip(f)}${f.done_at ? '' : `<button class="btn btn--navy btn--sm" type="button" data-podone="${f.id}">${esc(t.markDone)}</button>`}</div>`).join('')}</div></div>`;
+  }
   function bindClientPanel(l) {
     const t = L().review;
     const pb = $('#profBtn'); if (pb) pb.onclick = () => openProfile(l);
@@ -1515,8 +1626,11 @@
     return { title: t.casesTitle, sub: t.casesSub, body: () => {
       const pending = S.leads.filter((l) => l.review_status === 'pending').sort((a, b) => Date.parse(a.review_requested_at) - Date.parse(b.review_requested_at));
       const done = S.leads.filter((l) => l.review_status && l.review_status !== 'pending').sort((a, b) => Date.parse(b.reviewed_at) - Date.parse(a.reviewed_at)).slice(0, 30);
+      const losses = S.leads.filter((l) => l.loss_status === 'pending').sort((a, b) => Date.parse(a.loss_requested_at) - Date.parse(b.loss_requested_at));
+      const lo = L().loss;
+      const lossBox = `<div class="panel mb"><h3>⚠ ${esc(lo.listTitle)}<span class="ct">${losses.length}</span></h3><div class="list">${losses.map((l) => leadRow(l, `<span class="chip">${esc(L().lostReasons[l.loss_reason] || l.loss_reason)} · ${esc(dur(Date.now() - Date.parse(l.loss_requested_at)))}</span>`)).join('') || `<p class="empty">${esc(lo.none)}</p>`}</div></div>`;
       const tg = S.me.telegram_chat_id ? '' : `<p class="notice mb">🔔 ${esc(L().tg.hint)} <button class="linkbtn" type="button" id="tgFromCases">${esc(L().tg.menu)}</button></p>`;
-      return `${tg}<div class="grid grid--2"><div class="panel"><h3>⏳ ${esc(t.pendingList)}<span class="ct">${pending.length}</span></h3><div class="list">${pending.map((l) => leadRow(l, `<span class="chip">${esc(dur(Date.now() - Date.parse(l.review_requested_at)))}</span>`)).join('') || `<p class="empty">${esc(t.nonePending)}</p>`}</div></div>
+      return `${tg}${lossBox}<div class="grid grid--2"><div class="panel"><h3>⏳ ${esc(t.pendingList)}<span class="ct">${pending.length}</span></h3><div class="list">${pending.map((l) => leadRow(l, `<span class="chip">${esc(dur(Date.now() - Date.parse(l.review_requested_at)))}</span>`)).join('') || `<p class="empty">${esc(t.nonePending)}</p>`}</div></div>
         <div class="panel"><h3>✔ ${esc(t.doneList)}<span class="ct">${done.length}</span></h3><div class="list">${done.map((l) => leadRow(l, reviewPill(l))).join('') || `<p class="empty">${esc(L().common.none)}</p>`}</div></div></div>`;
     }, bindBody: () => { const b = $('#tgFromCases'); if (b) b.onclick = () => openTelegramLink(); } };
   };
@@ -1577,13 +1691,14 @@
     const a = S.appts.find((x) => x.id === id); if (!a) return;
     const l = S.leads.find((x) => x.id === a.lead_id); const t = L().apptModal; const tz = clinicTz(a.branch);
     const closed = ['completed', 'cancelled', 'no_show'].includes(a.status);
-    const actions = isDoctor() || a.status === 'completed' ? [] : closed ? ['reschedule'] : ['confirm', 'complete', 'no_show', 'reschedule', 'cancel'].filter((x) => !(x === 'confirm' && a.status === 'confirmed'));
+    const started = Date.parse(a.starts_at) <= Date.now();
+    const actions = isDoctor() || a.status === 'completed' ? [] : closed ? ['reschedule'] : ['complete', 'no_show', 'confirm', 'reschedule', 'cancel'].filter((x) => !(x === 'confirm' && a.status === 'confirmed') && (started || !['complete', 'no_show'].includes(x)));
     const st = { action: null, date: tzYMD(new Date(a.starts_at), tz), minutes: Math.round((Date.parse(a.ends_at) - Date.parse(a.starts_at)) / MIN), slot: null, bslots: [], day: null };
     const blk = !!a.kind && isBlocks(a.branch);   // booked into the doctor's schedule: reschedule picks another published slot
     openModal(`<div class="modal__h"><div><h2>${esc(t.title)} — ${esc(l?.name || '—')}</h2><p>${a.kind ? esc(L().kinds[a.kind]) + ' · ' : ''}${esc(L().clinics[a.branch])} · ${esc(fmtLongDay(st.date))} · <span class="ltr">${tzHM(new Date(a.starts_at), tz)}–${tzHM(new Date(a.ends_at), tz)}</span></p></div></div>
       <form class="modal__b" id="apf" novalidate>
         <div class="dl" style="margin-bottom:14px"><div><div class="k">${esc(t.status)}</div><div class="v">${apptPill(a.status)}</div></div><div><div class="k">${esc(L().lead.service)}</div><div class="v">${esc(svcName(a.service || l?.service))}</div></div></div>
-        ${actions.length ? `<div class="field"><span class="k">${esc(t.action)}</span><div class="seg">${actions.map((x) => `<button type="button" data-act="${x}" aria-pressed="false" style="--c:${x === 'cancel' || x === 'no_show' ? 'var(--bad)' : x === 'reschedule' ? 'var(--s-new)' : 'var(--s-booked)'}">${esc(L().apptActions[x])}</button>`).join('')}</div></div>
+        ${actions.length ? `<div class="field"><span class="k">${esc(t.action)}</span><div class="seg">${actions.map((x) => `<button type="button" data-act="${x}" aria-pressed="false" style="--c:${x === 'cancel' || x === 'no_show' ? 'var(--bad)' : x === 'reschedule' ? 'var(--s-new)' : 'var(--s-booked)'}">${esc(L().apptActions[x])}</button>`).join('')}</div>${started ? '' : `<p class="seg-hint">${esc(L().attend.notYet)}</p>`}</div>
         <div id="aresched" hidden>${blk ? `<div class="field"><span class="k">${esc(L().outcome.day)}</span><div class="days" id="adays"></div></div><div class="slots" id="aslots"></div></div>` : `<div class="row2"><div class="field"><label for="adate">${esc(t.newDate)}</label><input class="input" type="date" id="adate" value="${st.date}" min="${tzYMD(new Date(), tz)}"></div><div class="field"><label for="amin">${esc(L().outcome.duration)}</label><select class="select" id="amin">${DURATIONS.map((m) => `<option value="${m}"${st.minutes === m ? ' selected' : ''}>${esc(L().outcome.mins[m])}</option>`).join('')}</select></div></div><div class="slots" id="aslots"></div></div>`}
         <div id="arev" hidden><div class="row2"><div class="field"><label for="arevv">${esc(t.revenue)}</label><input class="input tnum" type="number" min="0" id="arevv"></div><div class="field"><label for="acur">${esc(t.currency)}</label><select class="select" id="acur">${['EGP', 'EUR', 'USD', 'TRY', 'GBP'].map((k) => `<option>${k}</option>`).join('')}</select></div></div></div>
         <div class="field"><label for="acom">${esc(t.comment)}</label><textarea class="textarea" id="acom" maxlength="4000"></textarea></div>
@@ -1629,7 +1744,7 @@
       if (st.action === 'complete' && $('#arevv').value !== '') { p.p_revenue = Number($('#arevv').value); p.p_currency = $('#acur').value; }
       const { error } = await sb.rpc('crm_appointment_update', p);
       if (error) { $('#aerr').textContent = await errText(error); $('#asave').disabled = false; return; }
-      closeModal(); toast(t.done); await refresh({ quiet: true });
+      closeModal(); toast(st.action === 'complete' && a.kind === 'operation' ? L().attend.opDone : t.done); await refresh({ quiet: true });
       if (S.open) { await loadLeadDetail(); renderDrawer(); }
     };
   }

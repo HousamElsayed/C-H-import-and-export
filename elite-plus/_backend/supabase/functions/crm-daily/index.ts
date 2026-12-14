@@ -4,6 +4,7 @@
 //   {action:'tg_chats'} / {action:'tg_test', chats:[…]} → setup helpers (cron secret only)
 //   {action:'feedback', body, page}  → a staff member's problem report: stored in crm_feedback and sent to the admin chat(s)
 //   {action:'review_alert', lead_id} → (database, cron secret) a case waits for the doctor: Telegram to the reviewers
+//   {action:'loss_alert', lead_id}   → (database, cron secret) sales asks to close a lead as lost: Telegram to the doctor
 //   {action:'tg_link_start'} / {action:'tg_link_check'} → any staff: link their own Telegram (bot /start code) for alerts
 // Called by pg_cron (header x-cron-secret = Vault secret 'crm_cron_secret') or by an active admin from the CRM ("send now").
 // Privacy: messages carry first name + initial, service and time only — never phone numbers or health answers.
@@ -179,6 +180,24 @@ Deno.serve(async (req) => {
       const text = LANG === 'ar'
         ? `🩺 حالة جديدة تنتظر موافقتك (عملية)\n${short(l.name)} · ${svc(l.service)}\nأرسلها: ${by?.full_name || by?.email || '—'}\n\nافتح الـCRM ← «مراجعة الحالات»:\nhttps://crm.eliteplusclinic.com/`
         : `🩺 New case waiting for your approval (operation)\n${short(l.name)} · ${svc(l.service)}\nSent by: ${by?.full_name || by?.email || '—'}\n\nOpen the CRM → "Cases to review":\nhttps://crm.eliteplusclinic.com/`;
+      const sent = chats.length ? await telegram(chats, text).catch(() => false) : false;
+      return json(h, 200, { sent, reviewers: chats.length });
+    }
+    // Sales asks to close a lead as lost: the doctor decides. Reason + who asked; the comment stays in the CRM.
+    if (body.action === 'loss_alert') {
+      if (!fromCron) return json(h, 403, { error: 'CRON_ONLY' });
+      const id = String(body.lead_id ?? '');
+      if (!/^[0-9a-f-]{36}$/i.test(id)) return json(h, 400, { error: 'BAD_LEAD' });
+      const { data: l } = await db.from('leads').select('name, service, loss_status, loss_reason, loss_requested_by').eq('id', id).maybeSingle();
+      if (!l || l.loss_status !== 'pending') return json(h, 200, { sent: false, skipped: 'not_pending' });
+      const { data: reviewers } = await db.from('staff').select('telegram_chat_id').eq('active', true).eq('can_schedule', true).not('telegram_chat_id', 'is', null);
+      const { data: by } = await db.from('staff').select('full_name, email').eq('user_id', l.loss_requested_by).maybeSingle();
+      const REASON: Record<string, [string, string]> = { price: ['السعر', 'Price'], other_clinic: ['اختار عيادة أخرى', 'Chose another clinic'], not_candidate: ['غير مناسب طبيًا', 'Not a medical candidate'], unreachable: ['لا يمكن الوصول إليه', 'Unreachable'], timing: ['التوقيت غير مناسب', 'Bad timing'], not_serious: ['غير جاد', 'Not serious'], other: ['سبب آخر', 'Other reason'] };
+      const reason = REASON[l.loss_reason ?? '']?.[LANG === 'ar' ? 0 : 1] ?? l.loss_reason ?? '—';
+      const chats = (reviewers ?? []).map((r) => String(r.telegram_chat_id));
+      const text = LANG === 'ar'
+        ? `⚠️ طلب إغلاق عميل (خسارة) ينتظر قرارك\n${short(l.name)} · ${svc(l.service)}\nالسبب: ${reason}\nطلبه: ${by?.full_name || by?.email || '—'}\n\nافتح الـCRM ← «مراجعة الحالات» ← طلبات الإغلاق:\nhttps://crm.eliteplusclinic.com/`
+        : `⚠️ Request to close a lead (lost) waiting for you\n${short(l.name)} · ${svc(l.service)}\nReason: ${reason}\nAsked by: ${by?.full_name || by?.email || '—'}\n\nOpen the CRM → "Cases to review" → close requests:\nhttps://crm.eliteplusclinic.com/`;
       const sent = chats.length ? await telegram(chats, text).catch(() => false) : false;
       return json(h, 200, { sent, reviewers: chats.length });
     }
