@@ -1135,6 +1135,7 @@
     else if (e.kind === 'medical') { head = `🩺 ${L1.lead.medicalNote}`; color = 'var(--s-qualified)'; }
     else if (e.kind === 'photo') { head = `🖼 ${m.kind === 'follow_up' ? L1.photosView.month(m.follow_up_month) : L1.photosView.kinds[m.kind] || m.kind}`; color = 'var(--orange)'; }
     else if (e.kind === 'system' && ['profile', 'profile_edit', 'review_request', 'reactivate', 'cold'].includes(m.action)) { head = L1.review.events[m.action]; color = m.action === 'cold' ? 'var(--s-cold)' : 'var(--navy)'; }
+    else if (e.kind === 'system' && m.action === 'meta_form') { head = `📣 ${L1.sources[m.source] || m.source} — ${m.repeat ? L1.meta.repeat : L1.meta.form}${m.campaign ? ` · ${m.campaign}` : ''}`; color = 'var(--s-new)'; }
     else if (e.kind === 'system' && m.action === 'manual') { head = `➕ ${L1.addLead.event(L1.sources[m.source] || m.source)}`; color = 'var(--s-new)'; }
     else head = e.kind === 'note' ? '📝' : e.kind;
     const extra = [];
