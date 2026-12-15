@@ -19,7 +19,7 @@ A phone number already in the CRM gets a timeline note instead of a duplicate. D
 
 ## 3. Developer app (developers.facebook.com)
 1. **My Apps → Create app** → use case **Other** → type **Business** → name `Elite+ CRM` → choose the Elite+ business.
-2. App settings → Basic: privacy policy URL `https://eliteplusclinic.com/privacy` (the website must have it),
+2. App settings → Basic: privacy policy URL `https://eliteplusclinic.com/ar/privacy/` (or /en/privacy/),
    category, app icon. Copy the **App Secret** (Show) — you will paste it into Supabase yourself.
 3. Add products: **Webhooks**.
 4. Webhooks → object **Page** → **Subscribe to this object**:
