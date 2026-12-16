@@ -61,6 +61,7 @@ async function mock(route) {
   if (t === 'rpc/crm_set_branch') return json({ branch: body.p_branch, assigned_to: null });
   if (t.startsWith('rpc/')) return json(null);
   if (t === 'postop_followups') return json([]);
+  if (t === 'conversations') return json(typeof CONVS !== 'undefined' ? CONVS : []);
   return json({ message: 'unmocked ' + p }, 404);
 }
 
@@ -69,6 +70,7 @@ async function page(w, h, lang = 'ar') {
   const ctx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: 1, locale: lang === 'ar' ? 'ar-SA' : 'en-GB', timezoneId: 'Europe/Istanbul' });
   await ctx.addInitScript((l) => { try { localStorage.setItem('crm-lang', l); } catch {} }, lang);
   const pg = await ctx.newPage();
+  await pg.routeWebSocket(/realtime/, () => {});  // live updates: keep the socket local in tests
   pg.on('console', (msg) => { if (msg.type() === 'error') errors.push(`[console ${w}] ${msg.text()}`); });
   pg.on('pageerror', (e) => errors.push(`[pageerror ${w}] ${e.message}`));
   await pg.route(SB + '/**', mock);

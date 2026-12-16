@@ -79,6 +79,7 @@ async function mock(route) {
   if (t === 'rpc/crm_loss_decide') { const l = M.leads.find((x) => x.id === body.p_lead); if (body.p_decision === 'confirm') Object.assign(l, { status: 'cold', loss_status: null }); else Object.assign(l, { loss_status: 'kept' }); Object.assign(l, { loss_decided_by: who, loss_decided_at: new Date().toISOString(), loss_note: body.p_note }); return json({ ok: true }); }
   if (t === 'rpc/crm_followup_done') { const f = POSTOP.find((x) => x.id === body.p_id); Object.assign(f, { done_at: new Date().toISOString(), done_name: 'Mariam Adel', note: body.p_note }); return json({ ok: true }); }
   if (t.startsWith('rpc/')) return json(null);
+  if (t === 'conversations') return json(typeof CONVS !== 'undefined' ? CONVS : []);
   return json({ message: 'unmocked ' + p }, 404);
 }
 M.clinics.find((c) => c.branch === 'turkey').active = false;
@@ -88,6 +89,7 @@ async function page(w, h, lang = 'ar') {
   const ctx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: 1, locale: lang === 'ar' ? 'ar-SA' : 'en-GB', timezoneId: 'Africa/Cairo' });
   await ctx.addInitScript((l) => { try { localStorage.setItem('crm-lang', l); } catch {} }, lang);
   const pg = await ctx.newPage();
+  await pg.routeWebSocket(/realtime/, () => {});  // live updates: keep the socket local in tests
   pg.on('console', (msg) => { if (msg.type() === 'error') errors.push(`[console] ${msg.text()}`); });
   pg.on('pageerror', (e) => errors.push(`[pageerror] ${e.message}`));
   await pg.route(SB + '/**', mock);

@@ -1,13 +1,18 @@
-// Supabase Edge Function: /functions/v1/meta-leads — Facebook + Instagram Lead Ads → CRM leads.
+// Supabase Edge Function: /functions/v1/meta-leads — the single Meta webhook for the CRM:
+//   • Facebook + Instagram Lead Ads → CRM leads (object "page", field "leadgen")
+//   • Messenger (object "page"), Instagram Direct (object "instagram") and WhatsApp Cloud API
+//     (object "whatsapp_business_account", fields "messages" + "smb_message_echoes") → the CRM inbox.
 //   GET  ?hub.mode=subscribe&hub.verify_token=…&hub.challenge=…   → Meta's webhook check (answers the challenge)
 //   POST (Meta "leadgen" webhook, signed X-Hub-Signature-256)     → fetch each lead from the Graph API, create it in the
 //        CRM (Egypt team, auto-assigned to sales, linked to the campaign by name) or, if the phone is already known,
 //        add a timeline note to that client. Every Meta lead id is processed once (table meta_leadgen).
 // Secrets: META_APP_SECRET (signature), META_VERIFY_TOKEN (webhook check), META_PAGE_TOKEN (long-lived Page token with
-// leads_retrieval), optional META_GRAPH_VERSION (default v21.0). Telegram: TELEGRAM_BOT_TOKEN + ROUTING_JSON / TELEGRAM_CHAT_ID.
+// leads_retrieval, pages_messaging, instagram_manage_messages), WHATSAPP_TOKEN (system-user token with
+// whatsapp_business_messaging), optional META_GRAPH_VERSION (default v21.0). Telegram: TELEGRAM_BOT_TOKEN + ROUTING_JSON / TELEGRAM_CHAT_ID.
 // Deploy with verify_jwt = false (Meta does not send a Supabase token; the signature is checked instead).
 import { createClient } from 'jsr:@supabase/supabase-js@2';
 import { validSignature, leadgenEvents, mapLead, extrasText } from './core.js';
+import { messagingEvents, preview, MEDIA_EXT, baseMime } from './inbox.js';
 
 const env = (k: string) => Deno.env.get(k) ?? '';
 const db = createClient(env('SUPABASE_URL'), env('SUPABASE_SERVICE_ROLE_KEY'), { auth: { persistSession: false } });
@@ -73,6 +78,58 @@ async function processOne(ev: { leadgen_id: string; page_id: string | null; form
   return 'done';
 }
 
+// ------------------------------------------------------------------ inbox
+const MAX_MEDIA = 16 * 1024 * 1024;
+// Copy a patient's photo / voice note into private storage (Meta's links expire). Messenger/Instagram give a CDN url,
+// WhatsApp gives a media id that is exchanged for a short-lived url with the WhatsApp token.
+async function storeMedia(convId: string, msgId: string, media: { url?: string; id?: string; mime?: string | null }) {
+  let url = media.url; let headers: Record<string, string> = {};
+  if (media.id) {
+    const tok = env('WHATSAPP_TOKEN'); if (!tok) return;
+    const meta = await (await fetch(`${GRAPH}/${media.id}`, { headers: { Authorization: `Bearer ${tok}` } })).json().catch(() => ({}));
+    if (typeof meta?.url !== 'string' || (meta.file_size && meta.file_size > MAX_MEDIA)) return;
+    url = meta.url; headers = { Authorization: `Bearer ${tok}` };
+  }
+  if (!url || !/^https:\/\/[a-z0-9.-]+\.(fbcdn\.net|facebook\.com|fbsbx\.com|cdninstagram\.com|whatsapp\.net)\//i.test(url)) return;
+  const r = await fetch(url, { headers });
+  if (!r.ok) return;
+  const mime = baseMime(r.headers.get('content-type') || media.mime);
+  const ext = MEDIA_EXT[mime as keyof typeof MEDIA_EXT];
+  if (!ext) return;
+  const buf = new Uint8Array(await r.arrayBuffer());
+  if (!buf.length || buf.length > MAX_MEDIA) return;
+  const path = `${convId}/${msgId}.${ext}`;
+  const { error } = await db.storage.from('inbox-media').upload(path, buf, { contentType: mime, upsert: true });
+  if (!error) await db.rpc('inbox_set_media', { p_message: msgId, p_path: path, p_mime: mime });
+}
+
+// Display name of a Messenger / Instagram user (first message only).
+async function profileName(channel: string, user: string) {
+  const tok = env('META_PAGE_TOKEN'); if (!tok) return null;
+  const fields = channel === 'instagram' ? 'name,username' : 'first_name,last_name';
+  const j = await (await fetch(`${GRAPH}/${user}?fields=${fields}`, { headers: { Authorization: `Bearer ${tok}` } })).json().catch(() => ({}));
+  const name = channel === 'instagram' ? (j?.name || j?.username) : [j?.first_name, j?.last_name].filter(Boolean).join(' ');
+  return typeof name === 'string' && name.trim() ? name.trim().slice(0, 120) : null;
+}
+
+async function processMessaging(ev: Record<string, any>) {
+  if (ev.type === 'status') { await db.rpc('inbox_status', { p_external_id: ev.external_id, p_status: ev.status, p_error: ev.error ?? null }); return 'status'; }
+  if (ev.type === 'read') { await db.rpc('inbox_read_upto', { p_channel: ev.channel, p_account: ev.account_id, p_user: ev.external_user_id, p_at: ev.at }); return 'read'; }
+  let name = ev.name ?? null;
+  if (!name && ev.type === 'message' && ev.channel !== 'whatsapp') {
+    const { data: c } = await db.from('conversations').select('name').eq('channel', ev.channel).eq('account_id', ev.account_id).eq('external_user_id', ev.external_user_id).maybeSingle();
+    if (!c?.name) name = await profileName(ev.channel, ev.external_user_id).catch(() => null);
+  }
+  const { data, error } = await db.rpc('inbox_ingest', { p: { type: ev.type, channel: ev.channel, account_id: ev.account_id,
+    external_user_id: ev.external_user_id, external_id: ev.external_id, kind: ev.kind, text: ev.text, mime: ev.media?.mime ?? null,
+    name, preview: preview(ev), at: ev.at } });
+  if (error) throw new Error(`ingest: ${error.message}`);
+  if (data?.inserted && data?.message_id && ev.media && ev.type === 'message') {
+    await storeMedia(data.conversation_id, data.message_id, ev.media).catch((e) => log('error', 'media failed', { err: String(e) }));
+  }
+  return data?.inserted ? ev.type : 'duplicate';
+}
+
 Deno.serve(async (req) => {
   const url = new URL(req.url);
   if (req.method === 'GET') {
@@ -90,8 +147,11 @@ Deno.serve(async (req) => {
   }
   let payload: unknown;
   try { payload = JSON.parse(raw); } catch { return text(400, 'bad json'); }
-  const events = leadgenEvents(payload);
   let failed = 0;
+  for (const ev of messagingEvents(payload)) {
+    try { await processMessaging(ev); } catch (e) { failed++; log('error', 'messaging failed', { channel: ev.channel, err: String(e) }); }
+  }
+  const events = leadgenEvents(payload);
   for (const ev of events.slice(0, 50)) {
     try {
       const r = await processOne(ev);

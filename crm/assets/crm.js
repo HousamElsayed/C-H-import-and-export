@@ -37,7 +37,7 @@
 
   const S = {
     lang: pickLang(), view: 'overview', user: null, me: null,
-    staff: [], leads: [], appts: [], postop: [], clinics: [], blocks: [], sched: { start: null }, hours: [], closures: [], campaigns: [], report: [],
+    staff: [], leads: [], appts: [], postop: [], convs: [], clinics: [], blocks: [], sched: { start: null }, hours: [], closures: [], campaigns: [], report: [],
     f: { clinic: 'all', q: '', stage: 'all', owner: 'all', incomplete: false },
     cal: { branch: null, start: null, day: null, slots: [] },
     open: null, events: [], loaded: false, lphotos: [], treated: [], urls: new Map(),
@@ -387,9 +387,10 @@
       sb.from('availability_blocks').select('*').gte('ends_at', since).order('starts_at'),
       isAdmin() ? sb.from('crm_feedback').select('*').order('created_at', { ascending: false }).limit(200) : Promise.resolve({ data: [] }),
       sb.from('postop_followups').select('*').order('due_on'),
+      inboxOn() ? sb.from('conversations').select('*').order('last_message_at', { ascending: false }).limit(500) : Promise.resolve({ data: [] }),
     ]);
     const err = res.find((r) => r.error); if (err) throw err.error;
-    [S.staff, S.leads, S.appts, S.clinics, S.hours, S.closures, S.campaigns, S.report, S.lphotos, S.treated, S.blocks, S.feedback, S.postop] = res.map((r) => r.data || []);
+    [S.staff, S.leads, S.appts, S.clinics, S.hours, S.closures, S.campaigns, S.report, S.lphotos, S.treated, S.blocks, S.feedback, S.postop, S.convs] = res.map((r) => r.data || []);
     if (!S.cal.branch || !myLocations().includes(S.cal.branch)) S.cal.branch = myLocations()[0] || 'turkey';
     S.loaded = true;
   }
@@ -424,7 +425,7 @@
     $('#app').innerHTML = `<header class="hdr"><div class="hdr__in">
         <img class="hdr__logo" src="assets/img/logo-white.svg" alt="Elite+ Wellness Clinics" width="120" height="34">
         <span class="hdr__tag">CRM</span>
-        <nav class="tabs" aria-label="${esc(t.app)}">${TABS().map((v) => `<button class="tab" data-view="${v}"${S.view === v ? ' aria-current="page"' : ''}>${esc(t.tabs[v])}${v === 'overview' ? '<span class="badge" id="badge-overview" hidden></span>' : ''}${v === 'cases' ? '<span class="badge" id="badge-cases" hidden></span>' : ''}${v === 'postop' ? '<span class="badge" id="badge-postop" hidden></span>' : ''}</button>`).join('')}</nav>
+        <nav class="tabs" aria-label="${esc(t.app)}">${TABS().map((v) => `<button class="tab" data-view="${v}"${S.view === v ? ' aria-current="page"' : ''}>${esc(t.tabs[v])}${v === 'overview' ? '<span class="badge" id="badge-overview" hidden></span>' : ''}${v === 'cases' ? '<span class="badge" id="badge-cases" hidden></span>' : ''}${v === 'postop' ? '<span class="badge" id="badge-postop" hidden></span>' : ''}${v === 'inbox' ? '<span class="badge" id="badge-inbox" hidden></span>' : ''}</button>`).join('')}</nav>
         <div class="hdr__right">
           <button class="hdr__lang" id="lang" title="${esc(t.otherName)}" aria-label="${esc(t.otherName)}">${esc(t.other)}</button>
           <div class="user"><button class="user__btn" id="userBtn" aria-expanded="false"><span class="avatar">${esc(initials(S.me.full_name || S.me.email))}</span><span class="nm">${esc((S.me.full_name || S.me.email).split(' ')[0])}</span></button>
@@ -449,6 +450,7 @@
     b.hidden = !n; b.textContent = n;
     const c = $('#badge-cases'); if (c) { const k = S.leads.filter((l) => l.review_status === 'pending' || l.loss_status === 'pending').length; c.hidden = !k; c.textContent = k; }
     const p = $('#badge-postop'); if (p) { const k = postopDue().length; p.hidden = !k; p.textContent = k; }
+    const ib = $('#badge-inbox'); if (ib) { const k = S.convs.filter((c) => c.unread > 0 && c.status === 'open').length; ib.hidden = !k; ib.textContent = k; }
   }
   // ---- attendance, no-shows, loss decisions, post-op follow-up (shared by the overview, badges and drawer)
   const todayYMD = () => localInput(new Date()).slice(0, 10);
@@ -838,11 +840,227 @@
     };
   }
 
-  // ---------------------------------------------------------------- inbox (channels to connect)
+  // ---------------------------------------------------------------- inbox: Messenger, Instagram Direct, WhatsApp
+  // Conversations arrive through the signed Meta webhook; replies leave only through the inbox-send function
+  // (session + team + Meta's 24-hour window checked on the server). Live updates via Supabase Realtime.
+  const inboxOn = () => C.inbox === true || !!S.me?.is_owner;
+  const CH_ICON = { messenger: '<span class="chb chb--fb">f</span>', instagram: '<span class="chb chb--ig">IG</span>', whatsapp: '<span class="chb chb--wa">WA</span>' };
+  const CH_SOURCE = { messenger: 'facebook', instagram: 'instagram', whatsapp: 'whatsapp' };
+  const CHAT_WINDOW = 24 * HOUR;
+  const windowLeft = (c) => (c?.last_inbound_at ? CHAT_WINDOW - (Date.now() - Date.parse(c.last_inbound_at)) : -1);
+  const convName = (c) => c.name || (c.username ? '@' + c.username : '') || c.phone || L().chat.unknown;
+  if (!S.chat) S.chat = { open: null, msgs: [], filter: 'all', q: '', live: null };
+
+  function startInboxLive() {
+    if (!inboxOn() || C.realtime === false || S.chat.live) return;
+    S.chat.live = sb.channel('crm-inbox')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'conversations' }, (p) => {
+        const row = p.new && p.new.id ? p.new : null; if (!row) return;
+        const i = S.convs.findIndex((c) => c.id === row.id); if (i >= 0) S.convs[i] = row; else S.convs.unshift(row);
+        S.convs.sort((a, b) => b.last_message_at.localeCompare(a.last_message_at));
+        updateBadges(); if (S.view === 'inbox') drawInboxList();
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'messages' }, (p) => {
+        const row = p.new && p.new.id ? p.new : null; if (!row || row.conversation_id !== S.chat.open) return;
+        const i = S.chat.msgs.findIndex((m) => m.id === row.id); if (i >= 0) S.chat.msgs[i] = row; else S.chat.msgs.push(row);
+        if (S.view === 'inbox') { drawThreadMsgs(); if (row.direction === 'in') sb.rpc('crm_inbox_read', { p_conversation: row.conversation_id }).then(() => {}); }
+      })
+      .subscribe();
+  }
+  function stopInboxLive() { if (S.chat?.live) { sb.removeChannel(S.chat.live); S.chat.live = null; } }
+  async function goChat(id) {
+    S.view = 'inbox'; S.chat.open = id; S.chat.msgs = null;
+    $$('.tab').forEach((x) => (x.dataset.view === 'inbox' ? x.setAttribute('aria-current', 'page') : x.removeAttribute('aria-current')));
+    renderView(); window.scrollTo(0, 0);
+  }
+
   VIEWS.inbox = () => {
     const t = L().inbox;
-    return { title: t.title, sub: t.sub, body: () => `<div class="panel soon"><div class="soon__icon">💬</div><h3 style="justify-content:center">${esc(t.soonTitle)}</h3><p>${esc(t.soon)}</p><div class="steps">${t.steps.map((s, i) => `<span>${i + 1}. ${esc(s)}</span>`).join('')}</div></div>` };
+    if (!inboxOn()) return { title: t.title, sub: t.sub, body: () => `<div class="panel soon"><div class="soon__icon">💬</div><h3 style="justify-content:center">${esc(t.soonTitle)}</h3><p>${esc(t.soon)}</p><div class="steps">${t.steps.map((s, i) => `<span>${i + 1}. ${esc(s)}</span>`).join('')}</div></div>` };
+    const c = L().chat;
+    return { title: t.title, sub: c.sub, body: () => `<div class="ibx${S.chat.open ? ' ibx--thread' : ''}">
+        <section class="ibx__list panel" aria-label="${esc(c.list)}">
+          <div class="ibx__tools"><input class="input" id="ibq" placeholder="${esc(L().common.search)}" value="${esc(S.chat.q)}">
+            <div class="seg seg--sm ibx__filters" role="group">${['all', 'mine', 'unread', 'whatsapp', 'messenger', 'instagram'].map((f) => `<button type="button" data-ibf="${f}" aria-pressed="${S.chat.filter === f}">${esc(c.filters[f])}</button>`).join('')}</div></div>
+          <div class="ibx__items" id="ibItems"></div></section>
+        <section class="ibx__thread panel" id="ibThread"></section></div>`,
+      bindBody: () => {
+        $('#ibq').oninput = (e) => { S.chat.q = e.target.value; drawInboxList(); };
+        $$('[data-ibf]').forEach((b) => { b.onclick = () => { S.chat.filter = b.dataset.ibf; $$('[data-ibf]').forEach((x) => x.setAttribute('aria-pressed', String(x === b))); drawInboxList(); }; });
+        drawInboxList();
+        if (S.chat.open) openConv(S.chat.open); else drawThread();   // always fresh messages when the tab opens
+      } };
   };
+
+  function drawInboxList() {
+    const box = $('#ibItems'); if (!box) return;
+    const c = L().chat; const q = S.chat.q.trim().toLowerCase(); const f = S.chat.filter;
+    const list = S.convs.filter((x) => (f === 'all' || (f === 'mine' ? x.assigned_to === S.me.user_id : f === 'unread' ? x.unread > 0 : x.channel === f))
+      && (!q || `${x.name || ''} ${x.username || ''} ${x.phone || ''} ${x.last_preview || ''}`.toLowerCase().includes(q)));
+    box.innerHTML = list.map((x) => {
+      const left = windowLeft(x);
+      return `<button type="button" class="ibi${x.id === S.chat.open ? ' ibi--on' : ''}${x.unread ? ' ibi--new' : ''}" data-conv="${x.id}">
+        ${CH_ICON[x.channel]}<span class="grow"><span class="t"><span class="nm">${esc(convName(x))}</span><span class="tm">${esc(ago(x.last_message_at))}</span></span>
+        <span class="s">${x.last_direction === 'out' ? '↩ ' : ''}${esc(x.last_preview || '')}</span>
+        <span class="m">${x.lead_id ? `<span class="chip">👤 ${esc(c.linked)}</span>` : ''}${x.assigned_to ? `<span class="chip">${esc(staffName(x.assigned_to).split(' ')[0])}</span>` : ''}${x.status === 'closed' ? `<span class="chip">${esc(c.closed)}</span>` : left > 0 ? '' : `<span class="chip chip--muted">⏱ ${esc(c.windowShort)}</span>`}</span></span>
+        ${x.unread ? `<span class="ibi__n">${x.unread}</span>` : ''}</button>`;
+    }).join('') || `<p class="empty">${esc(S.convs.length ? L().common.none : c.empty)}</p>`;
+    $$('#ibItems [data-conv]').forEach((b) => { b.onclick = () => openConv(b.dataset.conv); });
+  }
+
+  async function openConv(id) {
+    S.chat.open = id; S.chat.msgs = null;
+    $('.ibx')?.classList.add('ibx--thread'); drawInboxList(); drawThread();
+    const { data, error } = await sb.from('messages').select('*').eq('conversation_id', id).order('created_at', { ascending: true }).limit(500);
+    if (S.chat.open !== id) return;
+    if (error) { toast(await errText(error), true); return; }
+    S.chat.msgs = data || [];
+    const conv = S.convs.find((x) => x.id === id);
+    if (conv?.unread) { conv.unread = 0; updateBadges(); drawInboxList(); const { error: re } = await sb.rpc('crm_inbox_read', { p_conversation: id }); if (re) console.warn('inbox read', re.message); }
+    drawThread();
+  }
+
+  function drawThread() {
+    const box = $('#ibThread'); if (!box) return;
+    const c = L().chat; const conv = S.convs.find((x) => x.id === S.chat.open);
+    if (!conv) { box.innerHTML = `<div class="ibx__empty"><div class="soon__icon">💬</div><p class="muted">${esc(c.pick)}</p></div>`; return; }
+    const lead = conv.lead_id ? S.leads.find((l) => l.id === conv.lead_id) : null;
+    const owners = S.staff.filter((s) => s.active && s.role !== 'doctor');
+    box.innerHTML = `<header class="ibt__h">
+        <button type="button" class="btn btn--ghost btn--sm ibt__back" id="ibBack">${S.lang === 'ar' ? '→' : '←'}</button>
+        ${CH_ICON[conv.channel]}<div class="grow"><b>${esc(convName(conv))}</b><div class="muted" style="font-size:.82rem">${esc(c.ch[conv.channel])}${conv.phone ? ` · <span class="ltr">${esc(conv.phone)}</span>` : ''}${conv.username ? ` · <span class="ltr">@${esc(conv.username)}</span>` : ''}</div></div>
+        ${lead ? `<button type="button" class="btn btn--outline btn--sm" id="ibLead">👤 ${esc(lead.name)}</button>` : `<button type="button" class="btn btn--primary btn--sm" id="ibLink">👤 ${esc(c.link)}</button>`}
+      </header>
+      <div class="ibt__bar"><label>${esc(c.assign)} <select class="select" id="ibOwner"><option value="">${esc(L().common.unassigned)}</option>${owners.map((s) => `<option value="${s.user_id}"${conv.assigned_to === s.user_id ? ' selected' : ''}>${esc(s.full_name || s.email)}</option>`).join('')}</select></label>
+        <button type="button" class="btn btn--ghost btn--sm" id="ibStatus">${esc(conv.status === 'open' ? c.close : c.reopen)}</button></div>
+      <div class="ibt__msgs" id="ibMsgs" aria-live="polite"></div>
+      <div class="ibt__compose" id="ibCompose"></div>`;
+    $('#ibBack').onclick = () => { S.chat.open = null; $('.ibx')?.classList.remove('ibx--thread'); drawInboxList(); drawThread(); };
+    const il = $('#ibLead'); if (il) il.onclick = () => openLead(lead.id);
+    const ik = $('#ibLink'); if (ik) ik.onclick = () => openChatLink(conv);
+    $('#ibOwner').onchange = async (e) => {
+      const { error } = await sb.rpc('crm_inbox_assign', { p_conversation: conv.id, p_user: e.target.value || null });
+      if (error) return toast(await errText(error), true);
+      conv.assigned_to = e.target.value || null; toast(L().common.saved); drawInboxList();
+    };
+    $('#ibStatus').onclick = async () => {
+      const next = conv.status === 'open' ? 'closed' : 'open';
+      const { error } = await sb.rpc('crm_inbox_status', { p_conversation: conv.id, p_status: next });
+      if (error) return toast(await errText(error), true);
+      conv.status = next; drawInboxList(); drawThread();
+    };
+    drawThreadMsgs(); drawComposer(conv);
+  }
+
+  const TICK = { sending: '⏳', sent: '✓', delivered: '✓✓', read: '✓✓', failed: '⚠' };
+  async function drawThreadMsgs() {
+    const box = $('#ibMsgs'); if (!box) return;
+    const c = L().chat;
+    if (S.chat.msgs === null) { box.innerHTML = `<p class="empty">${esc(L().common.loading)}</p>`; return; }
+    const msgs = [...S.chat.msgs].sort((a, b) => a.created_at.localeCompare(b.created_at));
+    await signInbox(msgs.filter((m) => m.media_path).map((m) => m.media_path));
+    let lastDay = '';
+    box.innerHTML = msgs.map((m) => {
+      const day = new Date(m.created_at).toDateString(); const sep = day !== lastDay ? `<div class="ibm__day">${esc(fmtDate(m.created_at))}</div>` : ''; lastDay = day;
+      const url = m.media_path ? S.urls.get('inbox:' + m.media_path)?.url : null;
+      const media = !m.media_path ? (m.kind !== 'text' && !m.body ? `<span class="muted">${esc(c.kinds[m.kind] || c.kinds.other)}</span>` : '')
+        : m.kind === 'image' || m.kind === 'sticker' ? `<a href="${esc(url || '#')}" target="_blank" rel="noopener noreferrer"><img class="ibm__img" src="${esc(url || '')}" alt="${esc(c.kinds.image)}" loading="lazy"></a>`
+        : m.kind === 'audio' ? `<audio controls preload="none" src="${esc(url || '')}"></audio>`
+        : m.kind === 'video' ? `<video controls preload="none" class="ibm__img" src="${esc(url || '')}"></video>`
+        : `<a href="${esc(url || '#')}" target="_blank" rel="noopener noreferrer">📎 ${esc(c.kinds.file)}</a>`;
+      return `${sep}<div class="ibm ibm--${m.direction}${m.status === 'failed' ? ' ibm--fail' : ''}">${media}${m.body ? `<div class="ibm__b">${esc(m.body)}</div>` : ''}
+        <div class="ibm__f">${m.direction === 'out' ? `${esc(m.sent_name || '')} · ` : ''}<span class="ltr">${tzHM(new Date(m.created_at), Intl.DateTimeFormat().resolvedOptions().timeZone)}</span>${m.direction === 'out' ? ` <span class="ibm__st${m.status === 'read' ? ' ibm__st--read' : ''}" title="${esc(c.status[m.status] || m.status)}">${TICK[m.status] || ''}</span>` : ''}</div>
+        ${m.status === 'failed' ? `<div class="ibm__err">${esc(c.failed)}${m.error ? ` — ${esc(m.error)}` : ''}</div>` : ''}</div>`;
+    }).join('') || `<p class="empty">${esc(L().common.none)}</p>`;
+    box.scrollTop = box.scrollHeight;
+  }
+  async function signInbox(paths) {
+    const now = Date.now(); const need = [...new Set(paths)].filter((p) => !(S.urls.get('inbox:' + p)?.exp > now + 5 * MIN));
+    for (let i = 0; i < need.length; i += 100) {
+      const { data } = await sb.storage.from('inbox-media').createSignedUrls(need.slice(i, i + 100), 3600);
+      (data || []).forEach((x) => { if (x.signedUrl) S.urls.set('inbox:' + x.path, { url: x.signedUrl, exp: now + 3600e3 }); });
+    }
+  }
+
+  function drawComposer(conv) {
+    const box = $('#ibCompose'); if (!box) return;
+    const c = L().chat; const left = windowLeft(conv);
+    if (left <= 0) { box.innerHTML = `<p class="notice">⏱ ${esc(c.windowClosed)}</p>`; return; }
+    const max = { messenger: 2000, instagram: 1000, whatsapp: 4096 }[conv.channel];
+    box.innerHTML = `<div class="ibc__win${left < 3 * HOUR ? ' bad' : ''}">⏱ ${esc(c.windowLeft(dur(left)))}</div>
+      <form id="ibForm" class="ibc" novalidate><button type="button" class="btn btn--ghost btn--sm" id="ibAttach" title="${esc(c.attach)}" aria-label="${esc(c.attach)}">📎</button>
+        <input type="file" id="ibFile" accept="image/jpeg,image/png,image/webp${conv.channel === 'instagram' ? '' : ',application/pdf'}" hidden>
+        <textarea class="textarea" id="ibText" rows="2" maxlength="${max}" placeholder="${esc(c.placeholder)}"></textarea>
+        <button type="submit" class="btn btn--primary" id="ibSend">${esc(c.send)}</button></form><p class="form-err" id="ibErr" role="alert"></p>`;
+    const ta = $('#ibText');
+    ta.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); $('#ibForm').requestSubmit(); } });
+    $('#ibAttach').onclick = () => $('#ibFile').click();
+    $('#ibFile').onchange = async (e) => {
+      const f = e.target.files?.[0]; e.target.value = ''; if (!f) return;
+      $('#ibErr').textContent = '';
+      let blob = f, ext = 'pdf', type = 'application/pdf';
+      try {
+        if (f.type === 'application/pdf') { if (f.size > 16 * 1024 * 1024) throw new Error('tooLarge'); }
+        else ({ blob, ext, type } = await prepImage(f));
+      } catch (err) { $('#ibErr').textContent = L().photosView.errors?.[err.message] || c.badFile; return; }
+      const path = `${conv.id}/out/${crypto.randomUUID()}.${ext}`;
+      $('#ibSend').disabled = true;
+      const { error } = await sb.storage.from('inbox-media').upload(path, blob, { contentType: type, upsert: false });
+      if (error) { $('#ibSend').disabled = false; $('#ibErr').textContent = await errText(error); return; }
+      await sendChat(conv, { media_path: path });
+      $('#ibSend').disabled = false;
+    };
+    $('#ibForm').onsubmit = async (e) => {
+      e.preventDefault(); const text = ta.value.trim(); if (!text) return;
+      $('#ibSend').disabled = true;
+      const ok = await sendChat(conv, { text });
+      $('#ibSend').disabled = false;
+      if (ok) { ta.value = ''; ta.focus(); }
+    };
+  }
+  async function sendChat(conv, payload) {
+    $('#ibErr').textContent = '';
+    const { error } = await sb.functions.invoke('inbox-send', { body: { conversation_id: conv.id, ...payload } });
+    if (error) { $('#ibErr').textContent = await errText(error); }
+    // Show the stored message (also arrives live) and the latest statuses.
+    const { data } = await sb.from('messages').select('*').eq('conversation_id', conv.id).order('created_at', { ascending: true }).limit(500);
+    if (S.chat.open === conv.id && data) { S.chat.msgs = data; drawThreadMsgs(); }
+    return !error;
+  }
+
+  // Link a conversation to a client file: pick an existing client, or create one (name + phone).
+  function openChatLink(conv) {
+    const c = L().chat;
+    const cands = () => { const q = ($('#clq')?.value || '').trim().toLowerCase(); return S.leads.filter((l) => l.status !== 'cold' && (!q || `${l.name} ${l.phone}`.toLowerCase().includes(q))).slice(0, 30); };
+    openModal(`<div class="modal__h"><div><h2>👤 ${esc(c.linkTitle)}</h2><p>${esc(convName(conv))} · ${esc(c.ch[conv.channel])}</p></div></div>
+      <div class="modal__b"><div class="field"><label for="clq">${esc(c.findClient)}</label><input class="input" id="clq" placeholder="${esc(L().common.search)}" value="${esc(conv.phone || '')}"></div>
+        <div class="list" id="clList" style="max-height:240px;overflow:auto"></div>
+        <div class="sec-t mt">${esc(c.orNew)}</div>
+        <form id="clNew" novalidate><div class="row2"><div class="field"><label for="cln">${esc(L().addLead.name)}</label><input class="input" id="cln" value="${esc(conv.name || '')}" maxlength="120"></div>
+          <div class="field"><label for="clp">${esc(L().addLead.phone)}</label><input class="input ltr" id="clp" dir="ltr" inputmode="tel" value="${esc(conv.phone || '')}" placeholder="01xxxxxxxxx"></div></div>
+          <p class="form-err" id="clErr" role="alert"></p><button class="btn btn--primary" type="submit">+ ${esc(c.createLink)}</button></form></div>
+      <div class="modal__f"><button class="btn btn--ghost" type="button" data-close>${esc(L().common.close)}</button></div>`);
+    const draw = () => {
+      $('#clList').innerHTML = cands().map((l) => `<button type="button" class="li" data-cl="${l.id}"><span class="avatar">${esc(initials(l.name))}</span><span class="grow"><span class="t">${esc(l.name)}</span><span class="s ltr">${esc(l.phone)}</span></span></button>`).join('') || `<p class="empty">${esc(L().common.none)}</p>`;
+      $$('#clList [data-cl]').forEach((b) => { b.onclick = () => link(b.dataset.cl); });
+    };
+    const link = async (leadId) => {
+      const { error } = await sb.rpc('crm_inbox_link', { p_conversation: conv.id, p_lead: leadId });
+      if (error) { $('#clErr').textContent = await errText(error); return; }
+      conv.lead_id = leadId; closeModal(); toast(c.linked); await refresh({ quiet: true }); drawThread(); drawInboxList();
+    };
+    $('#clq').oninput = draw; draw();
+    $('#clNew').onsubmit = async (e) => {
+      e.preventDefault(); $('#clErr').textContent = '';
+      const phone = addPhone($('#clp').value); const name = $('#cln').value.trim();
+      if (name.length < 2) { $('#clErr').textContent = L().errors.BAD_NAME || L().errors.generic; return; }
+      if (!/^\+[1-9]\d{7,14}$/.test(phone)) { $('#clErr').textContent = L().errors.BAD_PHONE || L().errors.generic; return; }
+      const { data, error } = await sb.rpc('crm_create_lead', { p_name: name, p_phone: phone, p_source: CH_SOURCE[conv.channel], p_branch: conv.branch === 'unsure' ? null : conv.branch });
+      if (error) { $('#clErr').textContent = await errText(error); return; }
+      if (!data?.id) { $('#clErr').textContent = L().addLead.dupHidden || L().errors.generic; return; }
+      await refresh({ quiet: true }); link(data.id);
+    };
+  }
 
   // ---------------------------------------------------------------- ad campaigns
   VIEWS.campaigns = () => {
@@ -1046,7 +1264,7 @@
     const phoneDigits = (l.phone || '').replace(/[^\d]/g, '');
     const items = photoItems(l);
     d.innerHTML = `<div class="dr__h"><div class="dr__top"><div><div class="dr__nm">${flag(l.country)} ${esc(l.name)}</div><div class="dr__sub">${esc(svcName(l.service))} · ${esc(L().clinics[l.branch])}</div></div><button class="dr__x" id="drx" aria-label="${esc(L().common.close)}">✕</button></div>
-        <div class="dr__actions"><a class="btn btn--primary btn--sm" id="callBtn" href="tel:${esc(l.phone)}">${ICON.phone}${esc(t.call)}</a><a class="btn btn--wa btn--sm" href="https://wa.me/${esc(phoneDigits)}" target="_blank" rel="noopener noreferrer">${ICON.wa}${esc(t.whatsapp)}</a>${isDoctor() || l.status === 'cold' ? '' : `<button class="btn btn--outline btn--sm" id="logBtn">${ICON.log}${esc(t.logOutcome)}</button>`}</div></div>
+        <div class="dr__actions"><a class="btn btn--primary btn--sm" id="callBtn" href="tel:${esc(l.phone)}">${ICON.phone}${esc(t.call)}</a><a class="btn btn--wa btn--sm" href="https://wa.me/${esc(phoneDigits)}" target="_blank" rel="noopener noreferrer">${ICON.wa}${esc(t.whatsapp)}</a>${isDoctor() || l.status === 'cold' ? '' : `<button class="btn btn--outline btn--sm" id="logBtn">${ICON.log}${esc(t.logOutcome)}</button>`}${S.convs.some((c) => c.lead_id === l.id) ? `<button class="btn btn--outline btn--sm" id="chatBtn">💬 ${esc(L().chat.openChat)}</button>` : ''}</div></div>
       <div class="dr__b">
         <div class="stages" aria-label="${esc(L().requestsView.colStage)}">${['new', 'contacted', 'qualified', 'booked', 'lost'].map((st) => `<span class="stage" style="--c:${stageColor(st)}"${l.status === st ? ' aria-current="step"' : ''}>${esc(L().stages[st])}</span>`).join('')}${l.status === 'partial' ? `<span class="stage" style="--c:var(--s-partial)" aria-current="step">${esc(L().stages.partial)}</span>` : ''}</div>
         ${isDoctor() ? `<p class="notice">🩺 ${esc(t.doctorView)}</p>` : ''}
@@ -1120,6 +1338,7 @@
     $$('#drawer [data-appt]').forEach((el) => { el.onclick = () => openAppt(el.dataset.appt); });
     $$('#drawer [data-photo]').forEach((el) => { el.onclick = () => viewer(items, +el.dataset.photo); });
     const og = $('#openGal'); if (og) og.onclick = () => openGallery(l.id);
+    const cb = $('#chatBtn'); if (cb) cb.onclick = () => { const c = S.convs.filter((x) => x.lead_id === l.id).sort((a, b) => b.last_message_at.localeCompare(a.last_message_at))[0]; closeDrawer(); goChat(c.id); };
     $('#upPh').onclick = () => openUpload(l);
   }
   function eventHTML(e) {
@@ -1136,6 +1355,7 @@
     else if (e.kind === 'photo') { head = `🖼 ${m.kind === 'follow_up' ? L1.photosView.month(m.follow_up_month) : L1.photosView.kinds[m.kind] || m.kind}`; color = 'var(--orange)'; }
     else if (e.kind === 'system' && ['profile', 'profile_edit', 'review_request', 'reactivate', 'cold'].includes(m.action)) { head = L1.review.events[m.action]; color = m.action === 'cold' ? 'var(--s-cold)' : 'var(--navy)'; }
     else if (e.kind === 'system' && m.action === 'meta_form') { head = `📣 ${L1.sources[m.source] || m.source} — ${m.repeat ? L1.meta.repeat : L1.meta.form}${m.campaign ? ` · ${m.campaign}` : ''}`; color = 'var(--s-new)'; }
+    else if (e.kind === 'system' && (m.action === 'chat_link' || m.action === 'chat_new')) { head = `💬 ${m.action === 'chat_new' ? L1.chat.evNew : L1.chat.evLink} — ${L1.chat.ch[m.channel] || m.channel}`; color = 'var(--s-new)'; }
     else if (e.kind === 'system' && m.action === 'manual') { head = `➕ ${L1.addLead.event(L1.sources[m.source] || m.source)}`; color = 'var(--s-new)'; }
     else head = e.kind === 'note' ? '📝' : e.kind;
     const extra = [];
@@ -1143,7 +1363,7 @@
     if (m.appointment_start && m.branch) extra.push(`📅 ${fmtDT(m.appointment_start, clinicTz(m.branch))} (${L1.clinicShort[m.branch]})`);
     if (e.kind === 'appointment' && m.action === 'reschedule' && m.start) extra.push(`📅 ${fmtDT(m.start)}`);
     if (m.lost_reason) extra.push(L1.lostReasons[m.lost_reason] || m.lost_reason);
-    return `<div class="ev" style="--c:${color}"><div class="h"><b>${esc(head)}</b><span>${esc(e.author_name || '—')} · ${esc(fmtDT(e.created_at))}</span></div>${e.kind === 'assignment' || (e.kind === 'photo' && e.body === m.kind) || (e.kind === 'system' && (m.action === 'manual' || (['profile', 'profile_edit', 'review_request', 'reactivate', 'cold'].includes(m.action) && ['profile', 'review', 'reactivated', 'cold'].includes(e.body)))) ? '' : `<div class="b">${esc(e.body)}</div>`}${extra.length ? `<div class="muted" style="font-size:.82rem;margin-top:4px">${extra.map(esc).join(' · ')}</div>` : ''}</div>`;
+    return `<div class="ev" style="--c:${color}"><div class="h"><b>${esc(head)}</b><span>${esc(e.author_name || '—')} · ${esc(fmtDT(e.created_at))}</span></div>${e.kind === 'assignment' || (e.kind === 'photo' && e.body === m.kind) || (e.kind === 'system' && (m.action === 'manual' || (['profile', 'profile_edit', 'review_request', 'reactivate', 'cold'].includes(m.action) && ['profile', 'review', 'reactivated', 'cold'].includes(e.body)) || m.action === 'chat_link' || m.action === 'chat_new')) ? '' : `<div class="b">${esc(e.body)}</div>`}${extra.length ? `<div class="muted" style="font-size:.82rem;margin-top:4px">${extra.map(esc).join(' · ')}</div>` : ''}</div>`;
   }
 
   // ---------------------------------------------------------------- forced call outcome
@@ -2241,8 +2461,9 @@
     // SLA timers move every 30 s; data refreshes every refreshSeconds (quietly — never touches open forms).
     tick = setInterval(() => { if (['overview', 'clients', 'requests'].includes(S.view) && !document.activeElement?.closest('#vbody')) refreshBody(); updateBadges(); }, 30e3);
     poll = setInterval(() => { if (!document.hidden) refresh({ quiet: true }); }, (C.refreshSeconds || 60) * 1e3);
+    startInboxLive();
   }
-  function stopTimers() { clearInterval(tick); clearInterval(poll); }
+  function stopTimers() { clearInterval(tick); clearInterval(poll); stopInboxLive(); }
 
   // ---------------------------------------------------------------- sign out after 5 hours without activity
   const IDLE_MS = 5 * HOUR, IDLE_KEY = 'crm-last-active';

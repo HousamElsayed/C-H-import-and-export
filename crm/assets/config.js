@@ -8,4 +8,8 @@ window.CRM_CONFIG = {
   refreshSeconds: 60,
   // true once every clinic mailbox (Zoho) exists: first login then proves the mailbox with a one-time link.
   mailboxConfirm: false,
+  // true once Meta approves the messaging permissions: the inbox opens for all staff (before that: owner only, for testing).
+  inbox: false,
+  // live updates for the inbox (Supabase Realtime)
+  realtime: true,
 };

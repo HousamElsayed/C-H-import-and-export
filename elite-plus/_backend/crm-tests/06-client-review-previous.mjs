@@ -76,6 +76,7 @@ async function mock(route) {
   if (t === 'rpc/crm_appointment_update') { const a = M.appts.find((x) => x.id === body.p_id); if (body.p_action === 'reschedule') a.starts_at = body.p_start; return json({ status: 'scheduled' }); }
   if (t.startsWith('rpc/')) return json(null);
   if (t === 'postop_followups') return json([]);
+  if (t === 'conversations') return json(typeof CONVS !== 'undefined' ? CONVS : []);
   return json({ message: 'unmocked ' + p }, 404);
 }
 M.clinics.find((c) => c.branch === 'turkey').active = false;
@@ -85,6 +86,7 @@ async function page(w, h, lang = 'ar') {
   const ctx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: 1, locale: lang === 'ar' ? 'ar-SA' : 'en-GB', timezoneId: 'Africa/Cairo' });
   await ctx.addInitScript((l) => { try { localStorage.setItem('crm-lang', l); } catch {} }, lang);
   const pg = await ctx.newPage();
+  await pg.routeWebSocket(/realtime/, () => {});  // live updates: keep the socket local in tests
   pg.on('console', (msg) => { if (msg.type() === 'error') errors.push(`[console] ${msg.text()}`); });
   pg.on('pageerror', (e) => errors.push(`[pageerror] ${e.message}`));
   await pg.route(SB + '/**', mock);

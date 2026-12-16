@@ -53,3 +53,40 @@ ad lead form", Telegram gets an alert, and `meta_leadgen` shows `done`. Delete t
 ## Naming rule for campaigns
 Name each Meta campaign exactly like its CRM campaign's UTM campaign, e.g. `EG_HT_LEADFORM_2026-12_01`,
 so leads, bookings and revenue are counted per campaign in **Ad Campaigns**.
+
+---
+
+# Inbox: Messenger, Instagram Direct and WhatsApp in the CRM
+
+Same receiver URL for every object: `https://wrkotkzgdzlpbbsgcoug.supabase.co/functions/v1/meta-leads`
+Replies leave through `inbox-send` (CRM session + team + 24-hour window + rate limit checked on the server).
+The inbox is visible to the owner (info@) for testing; `crm/assets/config.js → inbox: true` opens it for staff
+after Meta approves the permissions.
+
+## A. Messenger + Instagram (same app "Elite+ CRM")
+1. App dashboard → **Add product → Messenger** → Settings: connect the Elite+ Page.
+2. Webhooks → object **Page**: also subscribe the field **messages** (keep **leadgen**). Also **message_echoes**,
+   **message_deliveries**, **message_reads** if listed.
+3. Webhooks → object **Instagram**: callback URL + verify token as above → subscribe **messages**
+   (and **messaging_seen** if listed).
+4. Instagram app (phone) → Settings → Messages and story replies → Message controls → **Allow access to messages** ON.
+5. Permissions to request in App Review (Advanced Access): `pages_messaging`, `instagram_basic`,
+   `instagram_manage_messages`, `pages_manage_metadata`, `pages_show_list`. Screencast: open the CRM inbox, receive a
+   message from a test account, reply, show it arriving in Messenger/Instagram.
+6. The system-user token (`META_PAGE_TOKEN`) must include those permissions — regenerate it after adding them and save
+   it again in Supabase.
+7. Subscribe the Page: `POST /{page-id}/subscribed_apps?subscribed_fields=leadgen,messages,message_echoes,message_deliveries,message_reads`.
+
+## B. WhatsApp (keep the WhatsApp Business app — "coexistence")
+1. App dashboard → **Add product → WhatsApp** → link the Elite+ WhatsApp Business Account.
+2. Onboard the existing number **with the WhatsApp Business app kept** (Meta's "existing WhatsApp Business app number"
+   flow / coexistence). If Meta offers it only through a partner, report back — the fallback is moving the number to the
+   Cloud API only (the phone app then stops on that number).
+3. Webhooks → object **WhatsApp Business Account** → subscribe **messages** (and **smb_message_echoes** for replies
+   typed on the phone).
+4. Permissions: `whatsapp_business_messaging`, `whatsapp_business_management`. Add the WhatsApp asset to the
+   system user and generate a token with them → save in Supabase as `WHATSAPP_TOKEN`.
+
+## C. Test (accounts with a role on the app, before approval)
+Send a message from a test account to the Page / Instagram / WhatsApp number → it appears in the CRM inbox within
+seconds (WhatsApp senders also become a client) → reply from the CRM → it arrives in the app.
