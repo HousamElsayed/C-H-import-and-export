@@ -175,7 +175,7 @@
       <button class="auth__lang" type="button" id="authLang">${esc(L().otherName)}</button>
     </form></main>`;
     $('#authLang').onclick = toggleLang;
-    if (isNotice) { $('#logout2').onclick = () => sb.auth.signOut(); return; }
+    if (isNotice) { $('#logout2').onclick = () => doLogout(); return; }
     $('#forgot').onclick = () => renderForgot($('#em').value.trim());
     $('#em').focus();
     $('#login').onsubmit = async (e) => {
@@ -256,7 +256,7 @@
   function renderEmailStep(sentTo = null) {
     const t = L().emailStep;
     const login = S.user?.email || S.me?.email || '';
-    const card = (inner) => { $('#app').innerHTML = `<main class="auth"><div class="auth__card"><img class="auth__logo" src="assets/img/logo-navy.svg" alt="Elite+" width="180" height="54">${inner}<button class="linkbtn auth__link" type="button" id="eslogout">${esc(L().login.logout)}</button></div></main>`; $('#eslogout').onclick = () => sb.auth.signOut(); };
+    const card = (inner) => { $('#app').innerHTML = `<main class="auth"><div class="auth__card"><img class="auth__logo" src="assets/img/logo-navy.svg" alt="Elite+" width="180" height="54">${inner}<button class="linkbtn auth__link" type="button" id="eslogout">${esc(L().login.logout)}</button></div></main>`; $('#eslogout').onclick = () => doLogout(); };
     const send = async () => {
       const { error } = await sb.auth.signInWithOtp({ email: login, options: { shouldCreateUser: false, emailRedirectTo: location.origin + location.pathname } });
       return error;
@@ -353,6 +353,20 @@
     }
   }
 
+  // Sign out that always works: if the server no longer knows the session (expired, revoked by an admin, signed out on
+  // another device), the local session is still removed and the login screen shown.
+  async function doLogout() {
+    stopTimers();
+    try {
+      const r = await Promise.race([sb.auth.signOut(), new Promise((res) => setTimeout(() => res({ error: new Error('timeout') }), 5000))]);
+      if (r?.error) throw r.error;
+    } catch {
+      try { await sb.auth.signOut({ scope: 'local' }); } catch { /* ignore */ }
+      try { localStorage.removeItem('eliteplus-crm-auth'); } catch { /* storage blocked */ }
+    }
+    S.user = null; S.me = null; renderLogin();
+  }
+
   sb.auth.onAuthStateChange((event) => {
     if (event === 'SIGNED_IN') { lastActive = 0; markActive(); }
     if (event === 'SIGNED_OUT') { stopTimers(); S.user = null; renderLogin(); }
@@ -438,7 +452,7 @@
     const ub = $('#userBtn'), um = $('#userMenu');
     ub.onclick = (e) => { e.stopPropagation(); um.hidden = !um.hidden; ub.setAttribute('aria-expanded', String(!um.hidden)); };
     document.addEventListener('click', () => { um.hidden = true; ub.setAttribute('aria-expanded', 'false'); });
-    $('#logout').onclick = () => sb.auth.signOut();
+    $('#logout').onclick = () => doLogout();
     $('#chpw').onclick = () => renderPassword(false);
     $('#report').onclick = () => openReport();
     const tl = $('#tglink'); if (tl) tl.onclick = () => openTelegramLink();
@@ -2479,7 +2493,7 @@
   async function idleCheck() {
     if (!S.user) return;
     if (Date.now() - Math.max(lastActive, readActive()) > IDLE_MS) {
-      S.idleOut = true; await sb.auth.signOut();
+      S.idleOut = true; await doLogout();
     }
   }
   setInterval(idleCheck, 60e3);
@@ -2491,7 +2505,7 @@
     const { data } = await sb.auth.getSession();
     if (!data.session) return renderLogin();
     // A session left idle for more than 5 hours (browser closed or asleep) must sign in again.
-    if (BOOT_ACTIVE && Date.now() - BOOT_ACTIVE > IDLE_MS) { S.idleOut = true; await sb.auth.signOut(); return; }
+    if (BOOT_ACTIVE && Date.now() - BOOT_ACTIVE > IDLE_MS) { S.idleOut = true; await doLogout(); return; }
     lastActive = 0; markActive();
     await afterLogin(data.session);
   })();
