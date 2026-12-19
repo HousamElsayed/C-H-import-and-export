@@ -81,6 +81,8 @@ async function page(w, h, lang = 'ar') {
   await ctx.addInitScript((l) => { try { localStorage.setItem('crm-lang', l); } catch {} }, lang);
   const pg = await ctx.newPage();
   await pg.routeWebSocket(/realtime/, () => {});  // live updates: keep the socket local in tests
+  // this suite tests the first-login steps: run them even while config.firstLoginSteps is paused
+  await pg.route('**/assets/config.js*', async (r) => { const res = await r.fetch(); r.fulfill({ response: res, body: (await res.text()).replace('firstLoginSteps: false', 'firstLoginSteps: true') }); });
   pg.on('console', (msg) => { if (msg.type() === 'error') errors.push(`[console] ${msg.text()}`); });
   pg.on('pageerror', (e) => errors.push(`[pageerror] ${e.message}`));
   await pg.route(SB + '/**', mock);

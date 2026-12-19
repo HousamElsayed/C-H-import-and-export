@@ -240,7 +240,7 @@
       toast(L().emailStep.done);
       return afterLogin(session);
     }
-    if (!me.backup_email_at && !S.backupLater) {
+    if (C.firstLoginSteps !== false && !me.backup_email_at && !S.backupLater) {   // paused while the owner checks the accounts
       if (!me.backup_email) return renderBackupStep();
       // Saved earlier but not verified yet (e.g. before the mail server was ready): send a code now if mail works.
       try { const r = await adminCall({ action: 'backup_start', email: me.backup_email }); if (r?.mailer) return renderBackupStep(me.backup_email); } catch { /* ask later */ }
