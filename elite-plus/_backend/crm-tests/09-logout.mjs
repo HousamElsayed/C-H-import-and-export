@@ -118,7 +118,19 @@ for (const [label, email, revoked] of [['owner', 'admin@clinic.test', false], ['
   check(await pg.isVisible('#login'), `${label}: still logged out after reload`);
   await pg.close();
 }
+// Session ended on the server while working (e.g. an admin reset the account): the next action explains it and returns to login.
+pg = await page(1366, 860, 'ar');
+await login(pg, 'mariam@clinic.test');
+await pg.route(SB + '/functions/v1/crm-daily', (r) => r.request().method() === 'OPTIONS' ? r.fallback()
+  : r.fulfill({ status: 401, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ error: 'UNAUTHENTICATED' }) }));
+await pg.click('#userBtn'); await pg.click('#report'); await pg.waitForSelector('#rpt');
+await pg.fill('#rpt', 'test report text'); await pg.click('#rpsave'); await pg.waitForTimeout(400);
+check((await pg.textContent('#rperr')).includes('انتهت الجلسة'), 'ended session: clear message instead of "something went wrong"');
+await pg.waitForSelector('#login', { timeout: 6000 }).catch(() => {});
+check(await pg.isVisible('#login') && (await pg.textContent('.auth__card')).includes('انتهت الجلسة'), 'ended session: back to the login screen with the reason');
+check(await pg.isVisible('#em') && await pg.isVisible('#pw'), 'ended session: can sign in again right away');
+await pg.close();
 await browser.close();
 // the 403 is the scenario under test, not an error
-const real = errors.filter((e) => !/status of 403/.test(e));
+const real = errors.filter((e) => !/status of (403|401)/.test(e));
 console.log(real.length ? 'ERRORS:\n' + real.join('\n') : 'ALL OK');

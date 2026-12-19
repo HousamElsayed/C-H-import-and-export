@@ -136,6 +136,13 @@
   }
   async function errText(e) {
     if (!e) return L().errors.generic;
+    // The session ended on the server (revoked by an admin, expired, signed out elsewhere): say so and go to the login
+    // screen, instead of a vague "something went wrong".
+    const status = e.context?.status ?? e.status;
+    if (S.user && (status === 401 || /JWT expired|invalid jwt|session_not_found|Auth session missing/i.test(String(e.message || '')))) {
+      setTimeout(() => doLogout(L().errors.SESSION_ENDED), 1600);
+      return L().errors.SESSION_ENDED;
+    }
     try { if (e.context && typeof e.context.json === 'function') { const j = await e.context.json(); if (j?.error && L().errors[j.error]) return L().errors[j.error]; } } catch { /* not JSON */ }
     const msg = String(e.message || e);
     const code = Object.keys(L().errors).find((k) => msg.includes(k));
@@ -355,8 +362,8 @@
 
   // Sign out that always works: if the server no longer knows the session (expired, revoked by an admin, signed out on
   // another device), the local session is still removed and the login screen shown.
-  async function doLogout() {
-    stopTimers();
+  async function doLogout(notice) {
+    stopTimers(); try { closeModal(); } catch { /* no modal */ }
     try {
       const r = await Promise.race([sb.auth.signOut(), new Promise((res) => setTimeout(() => res({ error: new Error('timeout') }), 5000))]);
       if (r?.error) throw r.error;
@@ -364,7 +371,7 @@
       try { await sb.auth.signOut({ scope: 'local' }); } catch { /* ignore */ }
       try { localStorage.removeItem('eliteplus-crm-auth'); } catch { /* storage blocked */ }
     }
-    S.user = null; S.me = null; renderLogin();
+    S.user = null; S.me = null; renderLogin(typeof notice === 'string' ? notice : '');
   }
 
   sb.auth.onAuthStateChange((event) => {

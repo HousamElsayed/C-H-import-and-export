@@ -8,8 +8,8 @@ window.CRM_CONFIG = {
   refreshSeconds: 60,
   // true once every clinic mailbox (Zoho) exists: first login then proves the mailbox with a one-time link.
   mailboxConfirm: false,
-  // false = skip the backup-email step at first login (paused while the owner checks the accounts; set back to true after).
-  firstLoginSteps: false,
+  // first login: new password + backup personal email (false pauses the backup-email step, e.g. while testing accounts)
+  firstLoginSteps: true,
   // true once Meta approves the messaging permissions: the inbox opens for all staff (before that: owner only, for testing).
   inbox: false,
   // live updates for the inbox (Supabase Realtime)
