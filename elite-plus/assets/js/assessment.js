@@ -140,7 +140,7 @@
           <div class="hp" aria-hidden="true"><label>Website<input name="website" tabindex="-1" autocomplete="off" data-hp></label></div>`;
       case 'consent':
         return `<h2 class="qa__q" tabindex="-1">${esc(S.q_consent)}</h2>
-          <label class="check"><input type="checkbox" name="consent" value="1"${a.consent ? ' checked' : ''} required><span data-consent-text>${esc(S.consent)} <a href="${D.privacyUrl}" target="_blank" rel="noopener">${esc(S.consentLink)}</a> · <a href="${D.kvkkUrl}" target="_blank" rel="noopener">${esc(S.consentKvkk)}</a> · <a href="${D.pdplUrl}" target="_blank" rel="noopener">PDPL</a>.</span></label>
+          <label class="check"><input type="checkbox" name="consent" value="1"${a.consent ? ' checked' : ''} required><span data-consent-text>${esc(S.consent)} <a href="${D.privacyUrl}" target="_blank" rel="noopener">${esc(S.consentLink)}</a>${D.kvkkUrl ? ` · <a href="${D.kvkkUrl}" target="_blank" rel="noopener">${esc(S.consentKvkk)}</a>` : ''} · <a href="${D.pdplUrl}" target="_blank" rel="noopener">PDPL</a>.</span></label>
           ${D.turnstileSiteKey ? '<div data-turnstile style="margin-top:18px"></div>' : ''}`;
       default: return '';
     }

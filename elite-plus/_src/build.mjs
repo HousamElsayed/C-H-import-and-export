@@ -16,6 +16,9 @@ const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8');
 const readJson = (p) => JSON.parse(read(p));
 const readDir = (d) => fs.readdirSync(path.join(ROOT, '_content', d)).filter((f) => f.endsWith('.json')).sort().map((f) => ({ ...readJson(`_content/${d}/${f}`), _file: `_content/${d}/${f}` }));
 const SITE = readJson('_content/site.json');
+// site.json hiddenLegal: legal pages not offered yet (e.g. ["kvkk"] while Türkiye is switched off): left out of the
+// footer, sitemap and consent links, and their URL redirects to the privacy policy.
+const HIDDEN_LEGAL = new Set(SITE.hiddenLegal ?? []);
 const CO = readJson('_content/company.json');
 const LEGAL = readJson('_content/legal.json');
 const BRANCHES = readDir('branches').sort((a, b) => a.order - b.order);
@@ -390,7 +393,7 @@ function layout({ lang, key, p = '', title, desc, body, ld = [], pageName, noind
   <div class="wrap ftr__legal">
     <p class="ftr__disc">${esc(L.footer.disclaimer)}</p>
     <ul class="ftr__links">
-      ${['privacy', 'kvkk', 'pdpl', 'cookies', 'terms', 'refund', 'impressum'].map((k) => `<li><a href="${href(lang, k + '/')}">${esc(L.pages[k].h1a)} ${esc(L.pages[k].h1b)}</a></li>`).join('')}
+      ${['privacy', 'kvkk', 'pdpl', 'cookies', 'terms', 'refund', 'impressum'].filter((k) => !HIDDEN_LEGAL.has(k)).map((k) => `<li><a href="${href(lang, k + '/')}">${esc(L.pages[k].h1a)} ${esc(L.pages[k].h1b)}</a></li>`).join('')}
       <li><button type="button" class="linklike" data-cookie-open>${esc(L.footer.cookieSettings)}</button></li>
     </ul>
     <p class="ftr__meta">© ${YEAR} ${esc(L.meta.siteName)} · ${esc(L.footer.rights)}</p>
@@ -936,7 +939,7 @@ function legalPage(lang, key) {
   let content;
   if (key === 'impressum') {
     const Im = L.legal.impressum;
-    content = BRANCHES.map((b) => {
+    content = BRANCHES.filter((b) => !SITE.assessmentBranches?.length || SITE.assessmentBranches.includes(b.slug)).map((b) => {
       const e = CO.entities?.[b.slug] ?? {}; const k = (f) => `company.entities.${b.slug}.${f}`;
       const rows = [[Im.company, h(e.legalName, 'legal company name', k('legalName'))], [Im.address, h(e.registeredAddress, 'registered address', k('registeredAddress'))], [Im.representative, h(e.representative, 'representative', k('representative'))], [Im.registry, h(e.tradeRegistryNo, 'trade registry no.', k('tradeRegistryNo'))], [Im.tax, h(e.taxId, 'tax ID', k('taxId'))], [Im.contact, `${b.phone ? `<span dir="ltr">${esc(b.phone)}</span>` : todo('phone', `branches/${b.slug}.phone`)} · ${b.email || C.email ? esc(b.email || C.email) : todo('email', 'company.email')}`]];
       return `<h2 class="h3">${ccTag(b.countryCode)} ${esc(bCountry(b, lang))}</h2><dl class="dl">${rows.map(([a, v]) => `<dt>${esc(a)}</dt><dd>${v}</dd>`).join('')}</dl>`;
@@ -947,6 +950,9 @@ function legalPage(lang, key) {
     problems.add(`missing data: legal.${key}.${lang} (lawyer-approved)`);
     content = `<p class="notice">${esc(L.legal.draft)}</p>${L.legal[key].map((sct) => `<h2 class="h3">${esc(sct)}</h2><p>${todo('lawyer-approved text', `legal.${key}`)}</p>`).join('')}`;
   }
+  // Cloudflare's email obfuscation would show "[email protected]" to visitors without JavaScript (and to Meta's reviewer):
+  // keep addresses readable on legal pages.
+  content = content.replace(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g, (m) => `<!--email_off-->${m}<!--email_on-->`);
   const body = `${ph.html}<section class="sec"><div class="wrap narrow prose">${content}</div></section>`;
   return layout({ lang, key, p: `${key}/`, pageName: t, title: t, desc: d, body, ld: [ph.ld], finalCta: false });
 }
@@ -962,7 +968,7 @@ function assessmentPage(lang) {
     endpoints: { lead: cfg.integrations.leadEndpoint, uploadUrl: cfg.integrations.uploadUrlEndpoint },
     turnstileSiteKey: cfg.integrations.turnstileSiteKey,
     responseHours: cfg.promise.responseHours,
-    privacyUrl: href(lang, 'privacy/'), kvkkUrl: href(lang, 'kvkk/'),
+    privacyUrl: href(lang, 'privacy/'), kvkkUrl: HIDDEN_LEGAL.has('kvkk') ? null : href(lang, 'kvkk/'),
     wa: C.whatsapp ? `https://wa.me/${C.whatsapp}?text=${encodeURIComponent(fmtT(L.wa.prefill, { page: A.title }))}` : '#todo-whatsapp',
     // Branch choice is the country only (Egypt / Türkiye): one sales team per country; the Egypt team books the
     // consultation or operation at Al Rehab or Masaken Sheraton from the doctor's schedule.
@@ -1046,7 +1052,7 @@ function designSystem() {
 
 // ---------- assemble ----------
 const legalKeys = ['privacy', 'kvkk', 'pdpl', 'cookies', 'terms', 'refund', 'impressum'];
-const sitemapPaths = ['', 'services/', ...cfg.services.map((s) => `services/${s.slug}/`), 'fue-dhi/', ...BRANCHES.map((b) => `${b.slug}/`), 'results/', 'about/', 'journey/', 'assessment/', 'faq/', 'contact/', ...legalKeys.map((k) => k + '/')];
+const sitemapPaths = ['', 'services/', ...cfg.services.map((s) => `services/${s.slug}/`), 'fue-dhi/', ...BRANCHES.map((b) => `${b.slug}/`), 'results/', 'about/', 'journey/', 'assessment/', 'faq/', 'contact/', ...legalKeys.filter((k) => !HIDDEN_LEGAL.has(k)).map((k) => k + '/')];
 
 const redirectPage = (lang, to) => `<!doctype html><html lang="${lang}"><head><meta charset="utf-8"><title>${esc(I[lang].meta.siteName)}</title><meta name="robots" content="noindex"><link rel="canonical" href="${absUrl(to)}"><meta http-equiv="refresh" content="0; url=${to}"></head><body><a href="${to}">${esc(to)}</a></body></html>\n`;
 
@@ -1068,7 +1074,7 @@ for (const lang of LANGS) {
   put('blog/', redirectPage(lang, href(lang, '')));
   put('faq/', faqPage(lang));
   put('contact/', contactPage(lang));
-  legalKeys.forEach((k) => put(`${k}/`, legalPage(lang, k)));
+  legalKeys.forEach((k) => put(`${k}/`, HIDDEN_LEGAL.has(k) ? redirectPage(lang, href(lang, 'privacy/')) : legalPage(lang, k)));
 
   const urls = sitemapPaths.map((p) => `<url><loc>${absUrl(href(lang, p))}</loc>${LANGS.map((l) => `<xhtml:link rel="alternate" hreflang="${l}" href="${absUrl(href(l, p))}"/>`).join('')}<xhtml:link rel="alternate" hreflang="x-default" href="${absUrl(href(DEF, p))}"/></url>`).join('\n');
   out.set(`sitemap-${lang}.xml`, `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">\n${urls}\n</urlset>\n`);
@@ -1079,7 +1085,7 @@ out.set('../404.html', notFoundPage()); // served from the Pages site root for u
 out.set('design-system/index.html', designSystem());
 out.set('sitemap.xml', `<?xml version="1.0" encoding="UTF-8"?>\n<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${LANGS.map((l) => `<sitemap><loc>${absUrl(`${BASE}/sitemap-${l}.xml`)}</loc></sitemap>`).join('\n')}\n</sitemapindex>\n`);
 // Real 301s on Cloudflare Pages (GitHub Pages ignores this file and uses the refresh pages above).
-out.set('_redirects', LANGS.flatMap((l) => [...cfg.services.flatMap((s) => (s.redirectFrom ?? []).map((o) => `${href(l, `services/${o}/`)} ${href(l, `services/${s.slug}/`)} 301`)), `${href(l, 'doctors/')} ${href(l, '')} 301`, `${href(l, 'prices/')} ${href(l, 'contact/')} 301`]).concat(`${BASE}/admin/ ${href('en', '')} 301`).join('\n') + '\n');
+out.set('_redirects', LANGS.flatMap((l) => [...cfg.services.flatMap((s) => (s.redirectFrom ?? []).map((o) => `${href(l, `services/${o}/`)} ${href(l, `services/${s.slug}/`)} 301`)), `${href(l, 'doctors/')} ${href(l, '')} 301`, `${href(l, 'prices/')} ${href(l, 'contact/')} 301`, ...[...HIDDEN_LEGAL].map((k) => `${href(l, k + '/')} ${href(l, 'privacy/')} 301`)]).concat(`${BASE}/admin/ ${href('en', '')} 301`).join('\n') + '\n');
 out.set('robots.txt', `# Must be served at the domain root to take effect.\nUser-agent: *\n${PREVIEW ? 'Disallow: /\n' : `Disallow: ${BASE}/design-system/\n`}Sitemap: ${absUrl(`${BASE}/sitemap.xml`)}\n`);
 
 if (PROD && problems.size) {

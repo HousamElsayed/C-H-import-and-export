@@ -44,6 +44,7 @@
     "supabaseUrl": "https://wrkotkzgdzlpbbsgcoug.supabase.co",
     "supabaseAnonKey": null
   },
+  "hiddenLegal": ["kvkk"],
   "assessmentBranches": [
     "egypt"
   ]
