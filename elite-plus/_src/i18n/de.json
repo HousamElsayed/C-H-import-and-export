@@ -136,7 +136,7 @@
       "label": "Ergebnisse",
       "h2a": "Echte Patienten,",
       "h2b": "echte Ergebnisse",
-      "sub": "Ziehen Sie den Regler zum Vergleichen. Jedes Foto wird mit schriftlicher Einwilligung der Patienten veröffentlicht.",
+      "sub": "Jedes Foto wird mit schriftlicher Einwilligung der Patienten veröffentlicht.",
       "cta": "Alle Ergebnisse ansehen",
       "before": "Vorher",
       "after": "Nachher"
@@ -821,6 +821,7 @@
     "note": "Umgerechnete Preise sind ungefähre Angaben auf Basis der Wechselkurse vom {date}. Bezahlt wird in der Währung der Klinik."
   },
   "results2": {
+    "grafts": "{n} Grafts",
     "months": "{n} Monate",
     "final": "Endergebnis"
   },

@@ -121,6 +121,7 @@
   // ---------- before / after (with optional month-by-month timeline) ----------
   $$('[data-ba]').forEach((f) => {
     const stage = $('.ba__stage', f); const range = $('.ba__range', f);
+    if (!range) return; // one finished picture, no slider
     range.addEventListener('input', () => stage.style.setProperty('--pos', range.value + '%'));
     const img = $('.ba__after img', f); const label = $('[data-ba-label]', f);
     $$('.ba__step', f).forEach((b) => b.addEventListener('click', () => {

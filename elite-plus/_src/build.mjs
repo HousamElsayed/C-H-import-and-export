@@ -24,7 +24,8 @@ const LEGAL = readJson('_content/legal.json');
 const BRANCHES = readDir('branches').sort((a, b) => a.order - b.order);
 const SERVICES = readDir('services').sort((a, b) => a.order - b.order);
 const DOCTORS = readDir('doctors').sort((a, b) => (a.order ?? 99) - (b.order ?? 99));
-const RESULTS = readDir('results').sort((a, b) => (a.order ?? 99) - (b.order ?? 99));
+// A case needs a finished design (composed) or both photos; anything else is left out instead of showing a broken picture.
+const RESULTS = readDir('results').filter((r) => r.composed || (r.before && r.after) || console.warn(`results/${r.id}: no photos, left out`)).sort((a, b) => (a.order ?? 99) - (b.order ?? 99));
 const VIDEOS = readDir('videos');
 const RATES = fs.existsSync(path.join(ROOT, '_content/rates.json')) ? readJson('_content/rates.json') : null;
 // One view of the data used by the page builders.
@@ -560,6 +561,17 @@ function hero(lang) {
 function compareCard(lang, r, i, showBranch = true) {
   const L = I[lang].home.results; const A = I[lang].a11y; const R = I[lang].results2;
   const img = (f, alt) => `<img src="${imgSrc(f)}" alt="${esc(alt)}" loading="lazy" width="800" height="600">`;
+  // Finished design with both photos in one 1080×1350 picture ("composed"): shown whole, without the slider.
+  if (r?.composed) {
+    const cs = cfg.services.find((x) => x.slug === r.service); const ci = cfg.services.indexOf(cs);
+    const facts = [r.grafts ? fmtT(R.grafts, { n: r.grafts.toLocaleString('en-US') }) : null, r.months ? fmtT(R.months, { n: r.months }) : null].filter(Boolean);
+    if (!r.consentRef) problems.add(`missing data: results/${r.id}.consentRef (signed consent form reference)`);
+    const alt = [`${L.before} / ${L.after}`, cs ? svcNameT(cs, lang, ci) : null, ...facts].filter(Boolean).join(' · ');
+    return `<figure class="ba ba--one" data-ba data-service="${r.service}" data-branch="${r.branch}">
+    <div class="ba__one"><img src="${imgSrc(r.composed)}" alt="${esc(alt)}" loading="lazy" decoding="async" width="1080" height="1350"></div>
+    <figcaption>${[cs ? svcName(cs, lang, ci) : '', ...facts.map(esc)].filter(Boolean).join(' · ')}</figcaption>
+  </figure>`;
+  }
   const before = r ? img(r.before, L.before) : phImg('before', 0, L.before);
   const after = r ? img(r.after, L.after) : phImg('after', 0, L.after);
   const s = r ? cfg.services.find((x) => x.slug === r.service) : cfg.services[i % 4];

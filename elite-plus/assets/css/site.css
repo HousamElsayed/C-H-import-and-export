@@ -471,6 +471,8 @@ a:hover > .more .i, .more:hover .i { transform: translateX(4px); }
 /* before/after compare */
 .ba { margin: 0; }
 .ba__stage { position: relative; aspect-ratio: 4/3; border-radius: var(--radius); overflow: hidden; background: var(--grey-bg); box-shadow: var(--shadow); touch-action: pan-y; }
+.ba__one { aspect-ratio: 4/5; border-radius: var(--radius); overflow: hidden; background: var(--grey-bg); box-shadow: var(--shadow); }
+.ba__one img { display: block; width: 100%; height: 100%; object-fit: contain; }
 .ba__img { position: absolute; inset: 0; }
 .ba__img img { width: 100%; height: 100%; object-fit: cover; }
 .ba__after { clip-path: inset(0 0 0 var(--pos)); }

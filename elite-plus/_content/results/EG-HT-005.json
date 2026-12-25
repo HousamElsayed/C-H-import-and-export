@@ -1,0 +1,10 @@
+{
+  "id": "EG-HT-005",
+  "branch": "egypt",
+  "service": "hair-transplant",
+  "order": 3,
+  "composed": "uploads/results/eg-ht-005.webp",
+  "grafts": 4500,
+  "months": 8,
+  "consentRef": null
+}

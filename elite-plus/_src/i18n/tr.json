@@ -136,7 +136,7 @@
       "label": "Sonuçlar",
       "h2a": "Gerçek hastalar,",
       "h2b": "gerçek sonuçlar",
-      "sub": "Karşılaştırmak için kaydırın. Her fotoğraf hastanın yazılı onayıyla yayınlanır.",
+      "sub": "Her fotoğraf hastanın yazılı onayıyla yayınlanır.",
       "cta": "Tüm sonuçları gör",
       "before": "Öncesi",
       "after": "Sonrası"
@@ -821,6 +821,7 @@
     "note": "Dönüştürülen fiyatlar yaklaşıktır ve {date} tarihli döviz kurlarına dayanır. Ödeme kliniğin para biriminde yapılır."
   },
   "results2": {
+    "grafts": "{n} greft",
     "months": "{n}. ay",
     "final": "Son"
   },

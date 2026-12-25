@@ -136,7 +136,7 @@
       "label": "Results",
       "h2a": "Real patients,",
       "h2b": "real results",
-      "sub": "Drag the slider to compare. Every photo is published with the patient's written consent.",
+      "sub": "Every photo is published with the patient's written consent.",
       "cta": "View all results",
       "before": "Before",
       "after": "After"
@@ -821,6 +821,7 @@
     "note": "Converted prices are approximate, based on exchange rates of {date}. You pay in the clinic's currency."
   },
   "results2": {
+    "grafts": "{n} grafts",
     "months": "{n} months",
     "final": "Final"
   },

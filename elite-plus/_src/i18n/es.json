@@ -136,7 +136,7 @@
       "label": "Resultados",
       "h2a": "Pacientes reales,",
       "h2b": "resultados reales",
-      "sub": "Deslice para comparar. Cada foto se publica con el consentimiento por escrito del paciente.",
+      "sub": "Cada foto se publica con el consentimiento por escrito del paciente.",
       "cta": "Ver todos los resultados",
       "before": "Antes",
       "after": "Después"
@@ -821,6 +821,7 @@
     "note": "Los precios convertidos son aproximados, según los tipos de cambio del {date}. Se paga en la moneda de la clínica."
   },
   "results2": {
+    "grafts": "{n} injertos",
     "months": "{n} meses",
     "final": "Final"
   },

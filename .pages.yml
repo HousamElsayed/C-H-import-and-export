@@ -372,16 +372,24 @@
           "required": true
         },
         {
+          "name": "composed",
+          "label": "Finished before/after design (one 1080×1350 picture, shown without the slider)",
+          "type": "image"
+        },
+        {
+          "name": "grafts",
+          "label": "Number of grafts",
+          "type": "number"
+        },
+        {
           "name": "before",
-          "label": "Before photo",
-          "type": "image",
-          "required": true
+          "label": "Before photo (only without a finished design)",
+          "type": "image"
         },
         {
           "name": "after",
-          "label": "Final after photo",
-          "type": "image",
-          "required": true
+          "label": "Final after photo (only without a finished design)",
+          "type": "image"
         },
         {
           "name": "aspect",

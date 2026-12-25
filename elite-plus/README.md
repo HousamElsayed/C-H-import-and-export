@@ -50,7 +50,7 @@ Rules for all content:
 | To… | Do this in Pages CMS |
 |---|---|
 | Add a doctor | Doctors → Add: clinic, name, photo, texts. The profile page and the clinic page update automatically. |
-| Add a result | Before & after results → Add: clinic, treatment (e.g. `hair-transplant`), before photo, final photo, months; optionally 3/6-month photos. |
+| Add a result | Before & after results → Add: clinic, treatment (e.g. `hair-transplant`), then either the finished before/after design (one 1080×1350 picture) with grafts and months, or before photo, final photo, months; optionally 3/6-month photos. |
 | Change a phone, WhatsApp, hours, map | Clinic – Türkiye / Clinic – Egypt |
 | Change a price | Treatments → the treatment → Starting price (currency in Company & contact) |
 | Instagram / Facebook links | Company & contact → Social media |
