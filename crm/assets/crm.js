@@ -520,6 +520,7 @@
   function refreshBody() { if (!S._body || !$('#vbody')) return; $('#vbody').innerHTML = S._body(); bindBody(); S._bindBody?.(); }
 
   function toolsHTML({ stage = false, owner = true, incomplete = false } = {}) {
+    if (S.me?.role === 'coordinator') owner = false;   // sales see only their own leads: nothing to filter by
     const t = L();
     const owners = S.staff.filter((s) => s.active);
     return `<div class="toolbar no-print">
@@ -1645,7 +1646,7 @@
       if (!/^\+[1-9]\d{7,14}$/.test(phone)) { log('bad', `✕ ${esc(name)} — ${esc(L().errors.BAD_PHONE)}`); return false; }
       const { data, error } = await sb.rpc('crm_create_lead', { p_name: name, p_phone: phone, p_source: source, p_lang: 'ar' });
       if (error) { log('bad', `✕ ${esc(name)} — ${esc(await errText(error))}`); return false; }
-      if (data?.duplicate) { log('dup', `⚠ ${esc(name)} <span class="ltr">${esc(phone)}</span> — ${esc(t.dup(data.name || ''))}${data.id ? ` <button class="linkbtn" type="button" data-lead="${data.id}">${esc(t.open)}</button>` : ''}`); return false; }
+      if (data?.duplicate) { log('dup', `⚠ ${esc(name)} <span class="ltr">${esc(phone)}</span> — ${esc(data.id ? t.dup(data.name || '') : L().addLead.dupHidden)}${data.id ? ` <button class="linkbtn" type="button" data-lead="${data.id}">${esc(t.open)}</button>` : ''}`); return false; }
       log('ok', `✓ ${esc(name)} <span class="ltr">${esc(phone)}</span> — ${esc(t.added)}`);
       return true;
     };
